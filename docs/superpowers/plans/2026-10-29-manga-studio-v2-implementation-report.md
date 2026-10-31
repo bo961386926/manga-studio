@@ -1,5 +1,13 @@
 # 漫剧工场 V2 实施记录（2026-10-29 晚）
 
+## BGM 混音浏览器闭环（2026-10-31 下午）
+
+- 页内 DataTransfer 构造 File 注入文件选择框（自动化环境不支持系统文件对话框，事件路径与真实选择等价），React 正常接收 BGM；勾选「保留视频原声」→「合并导出 MP4」→ 进度 100% → 下载事件触发、无错误。
+- 实测 wasm 核心混音滤镜链（amix normalize=0 + alimiter 限幅）真实可用。
+- 测试方法偏差：本轮 Playwright 原生点击管道异常（fill/快照正常、click 恒超时），改用页面内 JS 事件级点击；不影响被测应用行为，已记录。
+- 测试库被后端套件重置属预期（身份表 TRUNCATE），E2E 用户/项目按流程重建。
+- 至此混音验证三层闭环：单测 → 真实 FFmpeg 集成 → 浏览器 wasm 实测。剩余：AI 配音 TTS 链路（需凭据）。
+
 ## 浏览器 E2E（2026-10-31）
 
 环境：隔离测试库 `manga_studio_test`（本地 postgres:5432）、后端 3001（`DB_NAME=manga_studio_test SERVER_PORT=3001`，CAPTCHA 默认关）、前端 3000（vite dev + /api 代理）。全程未调用真实模型、未使用生产数据。测试账号 `e2e-1031@manga.test`（注册后由 EMAIL_VERIFICATION_DISABLED 自动激活）。
