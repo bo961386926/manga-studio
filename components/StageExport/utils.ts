@@ -2,7 +2,7 @@ import { ProjectState, RenderLog } from '../../types';
 
 export const collectRenderLogs = (project: ProjectState): RenderLog[] => {
   const logs = project.renderLogs || [];
-  return logs.sort((a, b) => b.timestamp - a.timestamp);
+  return [...logs].sort((a, b) => b.timestamp - a.timestamp);
 };
 
 export const calculateEstimatedDuration = (project: ProjectState): number => {

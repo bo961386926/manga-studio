@@ -7,7 +7,7 @@ import crypto from 'node:crypto';
 import { withUserContext, withTransaction } from '../db.js';
 import { sealSecret, openSecret, requestHash } from './crypto.js';
 import { PolicyError } from './policy.js';
-import { uploadMedia, getMediaRecord } from './media.js';
+import { uploadMedia, getMediaRecord, deleteMedia } from './media.js';
 import { createNotification } from '../notifications.js';
 import { ensureCreditAccount, deductCredits, refundCredits, creditCost } from '../credits.js';
 import { rewardReferrerOnFirstSuccess } from '../activities.js';
@@ -126,20 +126,28 @@ export const invokeSync = async ({ userId, isAdmin, model, provider, operation, 
   }
 
   let chargedCost = 0;
-  const invocationId = await withUserContext({ userId, isAdmin }, async (client) => {
+  const claim = await withUserContext({ userId, isAdmin }, async (client) => {
     const id = await insertInvocation(client, { userId, model, operation, idempotencyKey, hash, payload });
     if (!id) {
       const other = await findInvocation(client, { userId, operation, idempotencyKey });
       if (other && other.request_hash !== hash) throw new IdempotencyConflictError();
-      return other?.id ?? null;
+      return other ? { id: other.id, created: false } : null;
     }
     // 计量扣费：与 invocation 同事务（幂等重放不重复扣）
     chargedCost = await creditCost(client, operation);
     await deductCredits(client, { userId, cost: chargedCost, refId: id });
     await client.query(`UPDATE model_invocations SET status = 'submitting', updated_at = NOW() WHERE id = $1`, [id]);
-    return id;
+    return { id, created: true };
   });
+  const invocationId = claim?.id;
   if (!invocationId) throw new PolicyError('INTERNAL', 'failed to create invocation', 500);
+
+  if (!claim.created) {
+    return withUserContext({ userId, isAdmin }, async (client) => {
+      const existing = await findInvocation(client, { userId, operation, idempotencyKey });
+      return loadInvocationResult(client, existing);
+    });
+  }
 
   let upstreamResult;
   try {
@@ -189,12 +197,12 @@ export const createAsyncJob = async ({ userId, isAdmin, model, provider, idempot
     return { schemaVersion: 1, kind: 'job', jobId: existing.id, status: existing.status };
   }
 
-  const invocationId = await withUserContext({ userId, isAdmin }, async (client) => {
+  const claim = await withUserContext({ userId, isAdmin }, async (client) => {
     const id = await insertInvocation(client, { userId, model, operation, idempotencyKey, hash, payload });
     if (!id) {
       const other = await findInvocation(client, { userId, operation, idempotencyKey });
       if (other && other.request_hash !== hash) throw new IdempotencyConflictError();
-      return other?.id ?? null;
+      return other ? { id: other.id, created: false } : null;
     }
     const credentialVersionId = provider.credential?.versionId ?? null;
     // 计量扣费：与 job 创建同事务；submission_uncertain 不退款（见实施方案 §5.3）
@@ -218,11 +226,14 @@ export const createAsyncJob = async ({ userId, isAdmin, model, provider, idempot
         credentialVersionId,
       ]
     );
-    return id;
+    return { id, created: true };
   });
+  const invocationId = claim?.id;
   if (!invocationId) throw new PolicyError('INTERNAL', 'failed to create job', 500);
 
   const job = await withUserContext({ userId, isAdmin }, (client) => findJobByInvocation(client, invocationId));
+  if (!job) throw new PolicyError('INTERNAL', 'job not found for invocation', 500);
+  if (!claim.created) return { schemaVersion: 1, kind: 'job', jobId: job.id, status: job.status };
   await withUserContext({ userId, isAdmin }, (client) =>
     client.query(`UPDATE model_jobs SET status = 'submitting', attempt_count = attempt_count + 1, updated_at = NOW() WHERE id = $1`, [job.id])
   );
@@ -259,6 +270,16 @@ const findJobByInvocation = async (client, invocationId) => {
   return rows[0] ?? null;
 };
 
+export const findVideoJobByKey = async ({ userId, idempotencyKey }) =>
+  withUserContext({ userId, isAdmin: false }, async (client) => {
+    const { rows } = await client.query(
+      `SELECT j.* FROM model_jobs j JOIN model_invocations i ON i.id = j.invocation_id
+       WHERE j.user_id = $1 AND i.user_id = $1 AND i.operation = 'video' AND i.idempotency_key = $2`,
+      [userId, idempotencyKey]
+    );
+    return rows[0] ?? null;
+  });
+
 export const findJob = async ({ userId, isAdmin, jobId }) => {
   return withUserContext({ userId, isAdmin }, async (client) => {
     const { rows } = await client.query(
@@ -283,8 +304,7 @@ export const pollJob = async ({ userId, isAdmin, job, deps }) => {
     return withUserContext({ userId, isAdmin }, async (client) => {
       await client.query(`UPDATE model_jobs SET status = 'expired', updated_at = NOW() WHERE id = $1`, [job.id]);
       // 任务过期未完成 → 退款
-      const cost = await creditCost(client, 'video');
-      await refundCredits(client, { userId, cost, refId: job.invocation_id });
+      await refundCredits(client, { userId, refId: job.invocation_id });
       return { ...job, status: 'expired' };
     });
   }
@@ -312,25 +332,32 @@ export const pollJob = async ({ userId, isAdmin, job, deps }) => {
 
   if (upstream.state === 'waiting') {
     return withUserContext({ userId, isAdmin }, async (client) => {
-      await client.query(
-        `UPDATE model_jobs SET status = 'polling', attempt_count = attempt_count + 1, next_poll_at = NOW() + interval '5 seconds', updated_at = NOW() WHERE id = $1`,
-        [job.id]
+      const { rows } = await client.query(
+        `UPDATE model_jobs SET status = 'polling', attempt_count = attempt_count + 1, next_poll_at = NOW() + interval '5 seconds', updated_at = NOW()
+         WHERE id = $1 AND user_id = $2 AND status IN ('queued', 'polling') RETURNING *`,
+        [job.id, userId]
       );
-      return { ...job, status: 'polling' };
+      if (rows[0]) return rows[0];
+      const current = await client.query('SELECT * FROM model_jobs WHERE id = $1 AND user_id = $2', [job.id, userId]);
+      return current.rows[0] ?? null;
     });
   }
   if (upstream.state === 'failure') {
     return withUserContext({ userId, isAdmin }, async (client) => {
-      await client.query(
-        `UPDATE model_jobs SET status = 'failed', error_code = 'UPSTREAM_FAILED', error_message = $2, updated_at = NOW() WHERE id = $1`,
-        [job.id, String(upstream.error || 'upstream failed').slice(0, 500)]
+      const { rows } = await client.query(
+        `UPDATE model_jobs SET status = 'failed', error_code = 'UPSTREAM_FAILED', error_message = $2, updated_at = NOW()
+         WHERE id = $1 AND user_id = $3 AND status IN ('queued', 'polling') RETURNING *`,
+        [job.id, String(upstream.error || 'upstream failed').slice(0, 500), userId]
       );
+      if (!rows[0]) {
+        const current = await client.query('SELECT * FROM model_jobs WHERE id = $1 AND user_id = $2', [job.id, userId]);
+        return current.rows[0] ?? null;
+      }
       await client.query(`UPDATE model_invocations SET status = 'failed', updated_at = NOW() WHERE id = $1`, [job.invocation_id]);
       // 上游执行失败 → 退款（幂等，使用 invocation_id 作 idempotency_key）
-      const cost = await creditCost(client, 'video');
-      await refundCredits(client, { userId, cost, refId: job.invocation_id });
+      await refundCredits(client, { userId, refId: job.invocation_id });
       await createNotification(client, { userId: job.user_id, kind: 'job_failed', payload: { jobId: job.id } });
-      return { ...job, status: 'failed' };
+      return rows[0];
     });
   }
 
@@ -344,30 +371,39 @@ export const pollJob = async ({ userId, isAdmin, job, deps }) => {
       checksumSha256: crypto.createHash('sha256').update(media.buffer).digest('hex'),
     });
     return withUserContext({ userId, isAdmin }, async (client) => {
-      await client.query(
+      const { rows } = await client.query(
         `UPDATE model_jobs SET status = 'succeeded', result_origin = 'downloaded', result_object_key = $2,
                 result_content_type = $3, result_size_bytes = $4, updated_at = NOW()
-         WHERE id = $1`,
-        [job.id, record.object_key, record.content_type, record.size_bytes]
+         WHERE id = $1 AND user_id = $5 AND status IN ('queued', 'polling') RETURNING *`,
+        [job.id, record.object_key, record.content_type, record.size_bytes, userId]
       );
+      if (!rows[0]) {
+        await deleteMedia(userId, record.id);
+        const current = await client.query('SELECT * FROM model_jobs WHERE id = $1 AND user_id = $2', [job.id, userId]);
+        return current.rows[0] ?? null;
+      }
       await client.query(
         `UPDATE model_invocations SET result_media_asset_id = $2, status = 'succeeded', updated_at = NOW() WHERE id = $1`,
         [job.invocation_id, record.id]
       );
       await client.query('UPDATE media_assets SET ref_count = ref_count + 1 WHERE id = $1', [record.id]);
       await createNotification(client, { userId: job.user_id, kind: 'job_done', payload: { jobId: job.id } });
-      return { ...job, status: 'succeeded' };
+      return { ...rows[0], result_media_asset_id: record.id };
     });
   } catch (err) {
     return withUserContext({ userId, isAdmin }, async (client) => {
-      await client.query(
-        `UPDATE model_jobs SET status = 'failed', error_code = 'DOWNLOAD_FAILED', error_message = $2, updated_at = NOW() WHERE id = $1`,
-        [job.id, String(err.message).slice(0, 500)]
+      const { rows } = await client.query(
+        `UPDATE model_jobs SET status = 'failed', error_code = 'DOWNLOAD_FAILED', error_message = $2, updated_at = NOW()
+         WHERE id = $1 AND user_id = $3 AND status IN ('queued', 'polling') RETURNING *`,
+        [job.id, String(err.message).slice(0, 500), userId]
       );
+      if (!rows[0]) {
+        const current = await client.query('SELECT * FROM model_jobs WHERE id = $1 AND user_id = $2', [job.id, userId]);
+        return current.rows[0] ?? null;
+      }
       // 下载失败 → 退款
-      const cost = await creditCost(client, 'video');
-      await refundCredits(client, { userId, cost, refId: job.invocation_id });
-      return { ...job, status: 'failed' };
+      await refundCredits(client, { userId, refId: job.invocation_id });
+      return rows[0];
     });
   }
 };
@@ -377,15 +413,19 @@ export const cancelJob = async ({ userId, isAdmin, jobId }) => {
   if (!job) return null;
   if (['succeeded', 'failed', 'cancelled', 'expired'].includes(job.status)) return job;
   return withUserContext({ userId, isAdmin }, async (client) => {
-    await client.query(
-      `UPDATE model_jobs SET status = 'cancel_requested', cancel_requested_at = NOW(), updated_at = NOW() WHERE id = $1`,
-      [jobId]
+    const { rows } = await client.query(
+      `UPDATE model_jobs SET status = 'cancel_requested', cancel_requested_at = NOW(), updated_at = NOW()
+       WHERE id = $1 AND user_id = $2 AND status NOT IN ('succeeded', 'failed', 'cancelled', 'expired', 'cancel_requested') RETURNING *`,
+      [jobId, userId]
     );
+    if (!rows[0]) {
+      const current = await client.query('SELECT * FROM model_jobs WHERE id = $1 AND user_id = $2', [jobId, userId]);
+      return current.rows[0] ?? null;
+    }
     await client.query(`UPDATE model_invocations SET status = 'cancelled', updated_at = NOW() WHERE id = $1`, [job.invocation_id]);
     // 用户主动取消 → 退款
-    const cost = await creditCost(client, 'video');
-    await refundCredits(client, { userId, cost, refId: job.invocation_id });
-    return { ...job, status: 'cancel_requested' };
+    await refundCredits(client, { userId, refId: job.invocation_id });
+    return rows[0];
   });
 };
 
@@ -403,8 +443,7 @@ export const resolveStaleUncertainJobs = async () => {
     );
     let resolved = 0;
     for (const job of rows) {
-      const cost = await creditCost(client, 'video');
-      await refundCredits(client, { userId: job.user_id, cost, refId: job.invocation_id });
+      await refundCredits(client, { userId: job.user_id, refId: job.invocation_id });
       await client.query(
         `UPDATE model_jobs SET status = 'failed', error_code = 'SUBMISSION_TIMEOUT', error_message = 'Submission outcome unknown for > 1 hour, auto-refunded', updated_at = NOW() WHERE id = $1`,
         [job.id]

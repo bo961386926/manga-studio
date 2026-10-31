@@ -87,8 +87,16 @@ export const invokeVideo = async (
   });
 };
 
-export const getJob = async (jobId: string): Promise<any> => {
-  return apiFetch(`/model-invocations/jobs/${jobId}`);
+export const getJob = async (jobId: string, opts: InvokeOptions = {}): Promise<any> => {
+  return apiFetch(`/model-invocations/jobs/${jobId}`, {signal:opts.signal});
+};
+
+/** Find a previously submitted video without creating another upstream job. */
+export const findVideoJobByKey = async (idempotencyKey: string, opts: InvokeOptions = {}): Promise<{ jobId: string; status: string }> => {
+  return apiFetch('/model-invocations/video-job-by-key', {
+    signal: opts.signal,
+    headers: { 'Idempotency-Key': idempotencyKey },
+  });
 };
 
 export const cancelJob = async (jobId: string): Promise<any> => {

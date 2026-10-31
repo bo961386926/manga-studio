@@ -7,7 +7,7 @@ import fs from 'node:fs/promises';
 import { ensureMigrated, resetIdentityTables, insertUser, pool } from './helpers.js';
 import { withUserContext } from '../db.js';
 import { grantVip } from '../auth/entitlements.js';
-import { invokeSync, createAsyncJob, findJob, pollJob, cancelJob, storeTextResult, IdempotencyConflictError } from '../model-gateway/gateway.js';
+import { invokeSync, createAsyncJob, findJob, findVideoJobByKey, pollJob, cancelJob, storeTextResult, IdempotencyConflictError } from '../model-gateway/gateway.js';
 import { uploadMedia } from '../model-gateway/media.js';
 
 let tmpDir;
@@ -87,6 +87,7 @@ test('same user/key/hash returns prior sync result without a second upstream cal
   const second = await invokeSync(base);
   assert.deepEqual(second, first);
   assert.equal(upstreamCalls, 1, 'second call must reuse the stored result');
+  assert.equal(await findVideoJobByKey({ userId, idempotencyKey: 'k-same-1' }), null, 'chat invocations are not video jobs');
 });
 
 test('same key with different request hash is rejected', async () => {
@@ -137,6 +138,11 @@ test('async job lifecycle: submit, poll to success, and cancel is idempotent', a
   assert.equal(created.status, 'queued');
   assert.equal(createCalls, 1);
 
+  const recovered = await findVideoJobByKey({ userId, idempotencyKey: 'k-job-1' });
+  assert.equal(recovered?.id, created.jobId);
+  const stranger = await insertUser({ email: 'job-stranger@example.com' });
+  assert.equal(await findVideoJobByKey({ userId: stranger, idempotencyKey: 'k-job-1' }), null);
+
   // Reuse of the same key returns the same job without a new upstream create.
   const again = await createAsyncJob({
     userId, isAdmin: false, model: { ...model, capability: 'video', protocol_preset: 'openai-video-async' },
@@ -184,4 +190,56 @@ test('media result is stored as an asset for sync image calls', async () => {
   });
   assert.equal(result.kind, 'asset');
   assert.ok(result.assetId);
+});
+
+
+test('a late poll cannot undo cancellation or refund a completed job', async () => {
+ const created=await createAsyncJob({userId,isAdmin:false,model,provider,idempotencyKey:`cancel-race-${crypto.randomUUID()}`,payload:{prompt:'p'},deps:{fetchUpstream:async()=>({taskId:'task'})}});
+ const snapshot=await findJob({userId,isAdmin:false,jobId:created.jobId});
+ let release; const gate=new Promise(r=>release=r);let started;const began=new Promise(r=>started=r);
+ const polling=pollJob({userId,isAdmin:false,job:snapshot,deps:{fetchJobStatus:async()=>{started();await gate;return {state:'waiting'}}}});
+ await began;await cancelJob({userId,isAdmin:false,jobId:created.jobId});release();await polling;
+ const final=await findJob({userId,isAdmin:false,jobId:created.jobId});
+ assert.ok(['cancel_requested','cancelled'].includes(final.status),`unexpected status: ${final.status}`);
+});
+
+
+test('a late upstream failure cannot overwrite a successful video or refund it', async () => {
+ const created=await createAsyncJob({userId,isAdmin:false,model,provider,idempotencyKey:`late-failure-${crypto.randomUUID()}`,payload:{prompt:'p'},deps:{fetchUpstream:async()=>({taskId:'task'})}});
+ const snapshot=await findJob({userId,isAdmin:false,jobId:created.jobId});
+ let release,started;const gate=new Promise(r=>release=r),began=new Promise(r=>started=r);
+ const delayed=pollJob({userId,isAdmin:false,job:snapshot,deps:{fetchJobStatus:async()=>{started();await gate;return {state:'failure',error:'late'}}}});
+ await began;
+ await pollJob({userId,isAdmin:false,job:snapshot,deps:{fetchJobStatus:async()=>({state:'success',resourceId:'ok'}),downloadJobResult:async()=>({buffer:Buffer.from('video'),contentType:'video/mp4'})}});
+ release();await delayed;
+ const final=await findJob({userId,isAdmin:false,jobId:created.jobId});
+ assert.equal(final.status,'succeeded');
+ const {rows}=await pool.query('SELECT delta FROM credit_ledger WHERE user_id=$1 AND idempotency_key=$2',[userId,`refund:${final.invocation_id}`]);
+ assert.equal(rows.length,0);
+});
+
+
+test('a completed download cannot overwrite a cancelled job', async () => {
+ const created=await createAsyncJob({userId,isAdmin:false,model,provider,idempotencyKey:`late-success-${crypto.randomUUID()}`,payload:{prompt:'p'},deps:{fetchUpstream:async()=>({taskId:'task'})}});
+ const snapshot=await findJob({userId,isAdmin:false,jobId:created.jobId});
+ let release,started;const gate=new Promise(r=>release=r),began=new Promise(r=>started=r);
+ const delayed=pollJob({userId,isAdmin:false,job:snapshot,deps:{fetchJobStatus:async()=>({state:'success',resourceId:'asset'}),downloadJobResult:async()=>{started();await gate;return {buffer:Buffer.from('video'),contentType:'video/mp4'}}}});
+ await began;await cancelJob({userId,isAdmin:false,jobId:created.jobId});release();await delayed;
+ const final=await findJob({userId,isAdmin:false,jobId:created.jobId});
+ assert.ok(['cancel_requested','cancelled'].includes(final.status),`unexpected status: ${final.status}`);
+ assert.equal(final.result_media_asset_id,null);
+});
+
+
+test('cancellation cannot refund a job that completed while cancellation waited', async () => {
+ const created=await createAsyncJob({userId,isAdmin:false,model,provider,idempotencyKey:`cancel-late-${crypto.randomUUID()}`,payload:{prompt:'p'},deps:{fetchUpstream:async()=>({taskId:'task'})}});
+ const snapshot=await findJob({userId,isAdmin:false,jobId:created.jobId});
+ const lock=await pool.connect();await lock.query('BEGIN');await lock.query('SELECT id FROM model_jobs WHERE id=$1 FOR UPDATE',[created.jobId]);
+ let downloaded;const ready=new Promise(r=>downloaded=r);
+ const success=pollJob({userId,isAdmin:false,job:snapshot,deps:{fetchJobStatus:async()=>({state:'success',resourceId:'asset'}),downloadJobResult:async()=>{downloaded();return {buffer:Buffer.from('video'),contentType:'video/mp4'}}}});
+ await ready;await new Promise(r=>setTimeout(r,50));
+ const cancelled=cancelJob({userId,isAdmin:false,jobId:created.jobId});await new Promise(r=>setTimeout(r,50));
+ await lock.query('COMMIT');lock.release();await Promise.all([success,cancelled]);
+ const final=await findJob({userId,isAdmin:false,jobId:created.jobId});assert.equal(final.status,'succeeded');
+ const {rows}=await pool.query('SELECT delta FROM credit_ledger WHERE user_id=$1 AND idempotency_key=$2',[userId,`refund:${final.invocation_id}`]);assert.equal(rows.length,0);
 });

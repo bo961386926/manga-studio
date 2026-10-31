@@ -29,7 +29,7 @@ export const buildSubtitleCues = (shots: Shot[], options: BuildSubtitleOptions =
   let cursor = 0;
   for (const shot of shots) {
     const duration = shot.interval?.duration;
-    const hasVideo = Boolean(shot.interval?.videoUrl) && typeof duration === 'number' && duration > 0;
+    const hasVideo = Boolean(shot.interval?.videoUrl) && typeof duration === 'number' && duration > 0 && Number.isFinite(duration);
     if (!hasVideo) continue;
     const start = cursor;
     const end = cursor + (duration as number);
@@ -64,3 +64,15 @@ export const cuesToSrt = (cues: SubtitleCue[]): string => {
       .join('\n\n') + '\n'
   );
 };
+
+
+export interface NarrationCue { shotId:string; text:string; startSeconds:number; durationSeconds:number }
+/** A silent shot still advances the timeline; invalid video durations cannot be guessed. */
+export function buildNarrationTimeline(shots:Shot[]):NarrationCue[] {
+ const result:NarrationCue[]=[];let cursor=0;
+ for(const shot of shots){if(!shot.interval?.videoUrl)continue;const duration=shot.interval.duration;
+  if(typeof duration!=='number'||!Number.isFinite(duration)||duration<=0)throw new Error('视频镜头时长无效，无法对齐配音');
+  const text=(shot.dialogue||'').trim();if(text)result.push({shotId:shot.id,text,startSeconds:cursor,durationSeconds:duration});cursor+=duration;
+ }
+ return result;
+}

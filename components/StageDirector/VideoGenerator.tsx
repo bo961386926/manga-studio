@@ -68,7 +68,7 @@ const VideoGenerator: React.FC<VideoGeneratorProps> = ({
   }, [shot.interval?.videoUrl]);
 
   // 状态文案由真实轮询状态驱动（见 videoProgress.ts 的状态映射表），无百分比与剩余时间预估
-  const progressDisplay = isGenerating
+  const progressDisplay = isGenerating && !shot.interval?.submissionUncertain
     ? getVideoProgressDisplay(shot.interval?.status, progressStartedAt, progressNow)
     : null;
 
@@ -183,6 +183,9 @@ const VideoGenerator: React.FC<VideoGeneratorProps> = ({
         </div>
       )}
 
+      {shot.interval?.submissionUncertain && <div role="alert" className="p-3 rounded-xl bg-amber-950/30 border border-amber-400/30 text-sm text-amber-100">视频提交结果未知：请联系管理员核对任务及扣费，暂勿重复生成。已有视频仍可预览和导出。</div>}
+      {isGenerating && shot.interval?.submissionKey && !shot.interval.jobId && !shot.interval.submissionUncertain && <div role="status" className="p-3 rounded-xl bg-amber-950/30 border border-amber-400/30 text-sm text-amber-100">正在提交或查询已提交的任务。刷新后会继续查询；如果长时间没有进展，请联系管理员核对，暂勿重复生成。</div>}
+
       {isGenerating && progressDisplay && (
         <div className="space-y-1.5 p-3 bg-cyan-950/20 border border-cyan-500/10 rounded-xl animate-pulse">
           <div className="flex justify-between text-[10px] font-mono">
@@ -207,7 +210,7 @@ const VideoGenerator: React.FC<VideoGeneratorProps> = ({
         {isGenerating ? (
           <>
             <Loader2 className="w-4 h-4 animate-spin" />
-            生成视频中 ({aspectRatio}, {modelType === 'sora' ? `${duration}秒` : selectedModel?.name})...
+            {shot.interval?.submissionUncertain ? '提交状态待确认' : `生成视频中 (${aspectRatio}, ${modelType === 'sora' ? `${duration}秒` : selectedModel?.name})...`}
           </>
         ) : (
           <>{hasVideo ? '重新生成视频' : '开始生成视频'}</>

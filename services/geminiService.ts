@@ -180,7 +180,7 @@ const tryGatewayImage = async (
       const ref = await uploadMediaAsRef(dataUrl);
       referenceAssetIds.push(ref.id);
     } catch (e: any) {
-      console.warn('[Gateway] 参考图上传失败，跳过该参考图:', e?.message);
+      throw new Error(`参考图上传失败，未提交图片生成请求：${e instanceof Error ? e.message : '未知错误'}`);
     }
   }
   const result = await invokeImage(

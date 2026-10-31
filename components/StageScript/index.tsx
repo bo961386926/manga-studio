@@ -1,6 +1,8 @@
 // Author: forsearch | Updated: 2026-04-30
 import React, { useState, useEffect } from 'react';
 import { ProjectState } from '../../types';
+import { isGenerationTaskActive, registerGenerationTask } from '../../services/generationTaskRegistry';
+import { scriptGenerationTaskId } from '../../services/generationRecovery';
 import { parseScriptToData, generateShotList, continueScript, continueScriptStream, rewriteScript, rewriteScriptStream } from '../../services/geminiService';
 import { getFinalValue, validateConfig } from './utils';
 import { DEFAULTS, VISUAL_STYLE_OPTIONS } from './constants';
@@ -59,15 +61,16 @@ const StageScript: React.FC<Props> = ({ project, updateProject }) => {
       setLocalVisualStyle('custom');
       setCustomStyleInput(vs);
     }
-    // 恢复任务状态(切页/刷新后):仍在跑则显示处理中,失败则显示错误
-    if (project.isParsingScript) {
+    // 仅当当前页面运行时注册表仍持有请求，才显示真实进行中状态。
+    const requestIsActive = project.isParsingScript && isGenerationTaskActive(scriptGenerationTaskId(project.id));
+    if (requestIsActive) {
       setIsProcessing(true);
       setProcessingStep(project.taskStep || '任务正在后台执行...');
     } else {
       setIsProcessing(false);
       setProcessingStep('');
     }
-    setError(project.taskError || null);
+    setError(project.taskError || (project.isParsingScript ? '任务结果待核查，请先检查上游记录，再解除本地等待。' : null));
   }, [project.id]);
 
   // 后台任务完成/失败时同步本组件 UI(处理切页后任务在后台结束、原闭包 setState 失效的情况)
@@ -100,6 +103,7 @@ const StageScript: React.FC<Props> = ({ project, updateProject }) => {
     setIsProcessing(true);
     setProcessingStep('正在解析剧本结构...');
     setError(null);
+    const releaseTask = registerGenerationTask(scriptGenerationTaskId(project.id));
     try {
       updateProject({
         title: localTitle,
@@ -152,6 +156,7 @@ const StageScript: React.FC<Props> = ({ project, updateProject }) => {
       setError(errMsg);
       updateProject({ isParsingScript: false, taskStep: undefined, taskError: errMsg });
     } finally {
+      releaseTask();
       setIsProcessing(false);
       setProcessingStep('');
     }

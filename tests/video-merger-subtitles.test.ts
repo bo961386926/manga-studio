@@ -29,12 +29,14 @@ describe('buildSubtitleMergeArgs（ffmpeg 参数链）', () => {
       overlays: [{ file: 'sub_001.png', startSeconds: 0, endSeconds: 3 }],
     });
     expect(args).toEqual([
+      '-y',
       '-f', 'concat', '-safe', '0',
       '-i', 'concat_list.txt',
       '-i', 'sub_001.png',
       '-filter_complex',
       "[0:v][1:v]overlay=(W-w)/2:H-h-48:enable='between(t,0,3)'[vout]",
       '-map', '[vout]',
+      '-map', '0:a?',
       '-c:v', 'libx264', '-preset', 'fast', '-crf', '23',
       '-c:a', 'aac',
       'out.mp4',

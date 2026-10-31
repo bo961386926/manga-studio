@@ -1,5 +1,5 @@
 // Author: forsearch | Updated: 2026-04-30
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { Users, Sparkles, RefreshCw, Loader2, MapPin, Archive, X, Search, Trash2 } from 'lucide-react';
 import { ProjectState, CharacterVariation, Character, Scene, AspectRatio, AssetLibraryItem } from '../../types';
 import { generateImage, generateVisualPrompts } from '../../services/geminiService';
@@ -29,9 +29,17 @@ interface Props {
   project: ProjectState;
   updateProject: (updates: Partial<ProjectState> | ((prev: ProjectState) => ProjectState)) => void;
   onApiKeyError?: (error: any) => boolean;
+  initialTarget?: {kind:'character'|'scene';id:string}|null;
 }
 
-const StageAssets: React.FC<Props> = ({ project, updateProject, onApiKeyError }) => {
+const StageAssets: React.FC<Props> = ({ project, updateProject, onApiKeyError, initialTarget }) => {
+  const targetScrolled = useRef(false);
+  const locateTarget = (element: HTMLDivElement | null, kind:'character'|'scene', id:string) => {
+    if (element && !targetScrolled.current && initialTarget?.kind === kind && String(initialTarget.id) === String(id)) {
+      targetScrolled.current = true;
+      requestAnimationFrame(() => element.scrollIntoView({block:'center',behavior:'smooth'}));
+    }
+  };
   const { showAlert } = useAlert();
   const [batchProgress, setBatchProgress] = useState<{current: number, total: number} | null>(null);
   const [selectedCharId, setSelectedCharId] = useState<string | null>(null);
@@ -886,8 +894,8 @@ const StageAssets: React.FC<Props> = ({ project, updateProject, onApiKeyError })
 
           <div className={GRID_LAYOUTS.cards}>
             {project.scriptData.characters.map((char) => (
+              <div key={char.id} ref={element => locateTarget(element, 'character', char.id)} className={initialTarget?.kind === 'character' && String(initialTarget.id) === String(char.id) ? 'rounded-xl ring-2 ring-cyan-300' : undefined}>
               <CharacterCard
-                key={char.id}
                 character={char}
                 isGenerating={char.status === 'generating'}
                 onGenerate={() => handleGenerateAsset('character', char.id)}
@@ -899,7 +907,7 @@ const StageAssets: React.FC<Props> = ({ project, updateProject, onApiKeyError })
                 onUpdateInfo={(updates) => handleUpdateCharacterInfo(char.id, updates)}
                 onAddToLibrary={() => handleAddCharacterToLibrary(char)}
                 onReplaceFromLibrary={() => openLibrary('character', char.id)}
-              />
+              /></div>
             ))}
           </div>
         </section>
@@ -943,8 +951,8 @@ const StageAssets: React.FC<Props> = ({ project, updateProject, onApiKeyError })
 
           <div className={GRID_LAYOUTS.cards}>
             {project.scriptData.scenes.map((scene) => (
+              <div key={scene.id} ref={element => locateTarget(element, 'scene', scene.id)} className={initialTarget?.kind === 'scene' && String(initialTarget.id) === String(scene.id) ? 'rounded-xl ring-2 ring-cyan-300' : undefined}>
               <SceneCard
-                key={scene.id}
                 scene={scene}
                 isGenerating={scene.status === 'generating'}
                 onGenerate={() => handleGenerateAsset('scene', scene.id)}
@@ -954,7 +962,7 @@ const StageAssets: React.FC<Props> = ({ project, updateProject, onApiKeyError })
                 onDelete={() => handleDeleteScene(scene.id)}
                 onUpdateInfo={(updates) => handleUpdateSceneInfo(scene.id, updates)}
                 onAddToLibrary={() => handleAddSceneToLibrary(scene)}
-              />
+              /></div>
             ))}
           </div>
         </section>

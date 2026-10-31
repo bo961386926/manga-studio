@@ -8,6 +8,7 @@ import BillingModal from './BillingModal';
 import { ProjectState, AssetLibraryItem, Character, Scene } from '../types';
 import { getAllProjectsMetadata, createNewProjectState, deleteProjectFromDB, getAllAssetLibraryItems, deleteAssetFromLibrary, loadProjectFromDB, saveProjectToDB } from '../services/storageService';
 import { applyLibraryItemToProject } from '../services/assetLibraryService';
+import { createAndOpenProject } from '../services/projectNavigation';
 import { useAlert } from './GlobalAlert';
 import { changePassword, fetchMe, logout, SessionUser } from '../services/authClient';
 
@@ -173,9 +174,14 @@ const Dashboard: React.FC<Props> = ({ onOpenProject, onShowOnboarding, onShowMod
     }
   }, [showLibraryModal]);
 
-  const handleCreate = () => {
+  const handleCreate = async () => {
     const newProject = createNewProjectState();
-    onOpenProject(newProject);
+    try {
+      await createAndOpenProject(newProject, saveProjectToDB, onOpenProject);
+    } catch (error) {
+      console.error('新建项目失败:', error);
+      showAlert(`新建项目失败: ${error instanceof Error ? error.message : '未知错误'}`, { type: 'error' });
+    }
   };
 
   const requestDelete = (e: React.MouseEvent, id: string) => {
@@ -585,7 +591,8 @@ const Dashboard: React.FC<Props> = ({ onOpenProject, onShowOnboarding, onShowMod
                                proj.stage === 'assets' ? '场景角色' :
                                proj.stage === 'director' ? 'AI工作台' :
                                proj.stage === 'export' ? '制片导出' :
-                               proj.stage === 'prompts' ? '资产管理' : '未知'}
+                               proj.stage === 'prompts' ? '资产管理' :
+                               proj.stage === 'canvas' ? '项目画布' : '未知'}
                             </span>
                         </div>
                         {proj.logline && (

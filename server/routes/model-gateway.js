@@ -8,7 +8,7 @@ import { withUserContext } from '../db.js';
 import { requireUser, csrfProtection, hashIp, wrap } from '../auth/middleware.js';
 import { recordAudit } from '../auth/audit.js';
 import { assertModelAccess, assertPrompt, assertAspectRatio, assertDuration, assertReferenceCount, PolicyError } from '../model-gateway/policy.js';
-import { invokeSync, createAsyncJob, findJob, pollJob, cancelJob, storeTextResult, storeMediaResult, IdempotencyConflictError } from '../model-gateway/gateway.js';
+import { invokeSync, createAsyncJob, findJob, findVideoJobByKey, pollJob, cancelJob, storeTextResult, storeMediaResult, IdempotencyConflictError } from '../model-gateway/gateway.js';
 import {
   buildChatRequest, parseChatResponse,
   buildImageRequest, parseImageResponse,
@@ -770,6 +770,15 @@ export const buildJobPollDeps = ({ model, callerDeps } = {}) => {
     },
   };
 };
+
+modelGatewayRouter.get('/video-job-by-key', wrap(async (req, res) => {
+  res.set('Cache-Control', 'no-store');
+  const key = req.get('idempotency-key');
+  if (!key || key.length > 128) return res.status(422).json({ schemaVersion: 1, error: { code: 'INVALID_PARAMS', message: 'Idempotency-Key header is required' } });
+  const job = await findVideoJobByKey({ userId: req.user.user_id, idempotencyKey: key });
+  if (!job) return res.status(404).json({ schemaVersion: 1, error: { code: 'NOT_FOUND', message: 'job not found' } });
+  return res.json({ schemaVersion: 1, jobId: job.id, status: job.status });
+}));
 
 modelGatewayRouter.get(
   '/jobs/:jobId',

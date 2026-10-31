@@ -103,6 +103,7 @@ export interface ImageGenerateOptions {
 
 export interface VideoGenerateOptions {
   prompt: string;
+  idempotencyKey?: string;
   startImage?: string;
   endImage?: string;
   aspectRatio?: AspectRatio;

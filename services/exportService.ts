@@ -36,6 +36,7 @@ export async function downloadMasterVideo(
 
     onProgress?.('下载视频片段...', 10);
 
+    const failedFiles: string[] = [];
     for (let i = 0; i < completedShots.length; i++) {
       const shot = completedShots[i];
       const videoUrl = shot.interval!.videoUrl!;
@@ -50,7 +51,12 @@ export async function downloadMasterVideo(
         onProgress?.(`下载中 (${i + 1}/${completedShots.length})...`, progress);
       } catch (err) {
         console.error(`下载视频片段 ${i + 1} 失败:`, err);
+        failedFiles.push(fileName);
       }
+    }
+
+    if (failedFiles.length > 0) {
+      throw new Error(`未能下载 ${failedFiles.length} 个视频片段（${failedFiles.slice(0, 3).join('、')}${failedFiles.length > 3 ? '等' : ''}），未生成不完整 ZIP`);
     }
 
     onProgress?.('正在生成 ZIP 文件...', 85);
@@ -161,6 +167,7 @@ export async function downloadSourceAssets(
 
     onProgress?.('正在下载资源...', 5);
 
+    const failedAssets: string[] = [];
     for (let i = 0; i < assets.length; i++) {
       const asset = assets[i];
       try {
@@ -171,7 +178,12 @@ export async function downloadSourceAssets(
         onProgress?.(`下载中 (${i + 1}/${assets.length})...`, progress);
       } catch (error) {
         console.error(`下载资源失败: ${asset.path}`, error);
+        failedAssets.push(asset.path);
       }
+    }
+
+    if (failedAssets.length > 0) {
+      throw new Error(`未能下载 ${failedAssets.length} 个资源（${failedAssets.slice(0, 3).join('、')}${failedAssets.length > 3 ? '等' : ''}），未生成不完整 ZIP`);
     }
 
     onProgress?.('正在生成 ZIP 文件...', 90);

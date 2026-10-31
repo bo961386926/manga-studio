@@ -1,10 +1,12 @@
 // Author: forsearch | Updated: 2026-04-30
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { LayoutGrid, Sparkles, Loader2, AlertCircle, Edit2, Film, Video as VideoIcon } from 'lucide-react';
 import { ProjectState, Shot, Keyframe, AspectRatio, VideoDuration } from '../../types';
 import { DEFAULT_CHAT_MODEL } from '../../types/model';
 import { generateImage, generateVideo, generateActionSuggestion, optimizeKeyframePrompt, optimizeBothKeyframes, enhanceKeyframePrompt, splitShotIntoSubShots, rewritePromptForModeration } from '../../services/geminiService';
-import { generateVideoWithPolling } from '../../services/modelService';
+import { generateVideoWithPolling, VideoSubmissionUncertainError } from '../../services/modelService';
+import { makeIdempotencyKey } from '../../services/modelGatewayClient';
+import { isMatchingVideoSubmission, canStartVideoSubmission, canUpdateFailedSubmission } from '../../services/videoRecovery';
 import { resolveGatewayModel } from '../../services/gatewayModels';
 import { 
   getRefImagesForShot, 
@@ -21,6 +23,7 @@ import {
   createSubShot,
   replaceShotWithSubShots
 } from './utils';
+import { reconcileShot, selectShotVersion, shotStatus } from '../../services/shotVersions';
 import { DEFAULTS } from './constants';
 import EditModal from './EditModal';
 import ShotCard from './ShotCard';
@@ -28,16 +31,29 @@ import ShotWorkbench from './ShotWorkbench';
 import ImagePreviewModal from './ImagePreviewModal';
 import { useAlert } from '../GlobalAlert';
 import { getDefaultAspectRatio } from '../../services/modelRegistry';
+import { registerGenerationTask } from '../../services/generationTaskRegistry';
+import { keyframeGenerationTaskId } from '../../services/generationRecovery';
 
 interface Props {
   project: ProjectState;
   updateProject: (updates: Partial<ProjectState> | ((prev: ProjectState) => ProjectState)) => void;
+  saveSubmissionSnapshot: (projectId: string, transform: (prev: ProjectState) => ProjectState) => Promise<void>;
+  initialShotId?: string | null;
   onApiKeyError?: (error: any) => boolean;
 }
 
-const StageDirector: React.FC<Props> = ({ project, updateProject, onApiKeyError }) => {
+const StageDirector: React.FC<Props> = ({ project, updateProject: persistProject, saveSubmissionSnapshot, initialShotId, onApiKeyError }) => {
+  const generationLocks = useRef(new Set<string>());
+  const updateProject: Props['updateProject'] = (updates) => persistProject(prev => {
+    const next = typeof updates === 'function' ? updates(prev) : {...prev, ...updates};
+    if (next === prev) return prev;
+    return {...next, shots: next.shots.map(shot => {
+      const old = prev.shots.find(s => s.id === shot.id);
+      return old && old !== shot ? reconcileShot(old, shot, prev.scriptData) : shot;
+    })};
+  });
   const { showAlert } = useAlert();
-  const [activeShotId, setActiveShotId] = useState<string | null>(null);
+  const [activeShotId, setActiveShotId] = useState<string | null>(() => project.shots.some(shot => shot.id === initialShotId) ? initialShotId! : null);
   const [batchProgress, setBatchProgress] = useState<{current: number, total: number, message: string} | null>(null);
   const [previewImage, setPreviewImage] = useState<{url: string, title: string} | null>(null);
   const [isAIGenerating, setIsAIGenerating] = useState(false);
@@ -59,32 +75,6 @@ const StageDirector: React.FC<Props> = ({ project, updateProject, onApiKeyError 
   const allStartFramesGenerated = project.shots.length > 0 && 
     project.shots.every(s => s.keyframes?.find(k => k.type === 'start')?.imageUrl);
 
-  // 页面重开后可能保留 generating 状态，需要回退为 failed 让用户能重新生成。
-  useEffect(() => {
-    const hasStuckGenerating = project.shots.some(shot => {
-      const stuckKeyframes = shot.keyframes?.some(kf => kf.status === 'generating' && !kf.imageUrl);
-      const stuckVideo = shot.interval?.status === 'generating' && !shot.interval?.videoUrl;
-      return stuckKeyframes || stuckVideo;
-    });
-
-    if (hasStuckGenerating) {
-      updateProject((prevProject: ProjectState) => ({
-        ...prevProject,
-        shots: prevProject.shots.map(shot => ({
-          ...shot,
-          keyframes: shot.keyframes?.map(kf => 
-            kf.status === 'generating' && !kf.imageUrl
-              ? { ...kf, status: 'failed' as const }
-              : kf
-          ),
-          interval: shot.interval && shot.interval.status === 'generating' && !shot.interval.videoUrl
-            ? { ...shot.interval, status: 'failed' as const }
-            : shot.interval
-        }))
-      }));
-    }
-  }, [project.id]);
-
   const updateShot = (shotId: string, transform: (s: Shot) => Shot) => {
     updateProject((prevProject: ProjectState) => ({
       ...prevProject,
@@ -93,8 +83,12 @@ const StageDirector: React.FC<Props> = ({ project, updateProject, onApiKeyError 
   };
 
   const handleGenerateKeyframe = async (shot: Shot, type: 'start' | 'end') => {
+    const lock = `${shot.id}-${type}`;
+    if (generationLocks.current.has(lock)) return;
+    generationLocks.current.add(lock);
     const existingKf = shot.keyframes?.find(k => k.type === type);
     const kfId = existingKf?.id || generateId(`kf-${shot.id}-${type}`);
+    const releaseTask = registerGenerationTask(keyframeGenerationTaskId(project.id, shot.id, kfId));
     
     const basePrompt = existingKf?.visualPrompt 
       ? extractBasePrompt(existingKf.visualPrompt, shot.actionSummary)
@@ -145,6 +139,9 @@ const StageDirector: React.FC<Props> = ({ project, updateProject, onApiKeyError 
       
       if (onApiKeyError && onApiKeyError(e)) return;
       showAlert(`生成失败: ${e.message}`, { type: 'error' });
+    } finally {
+      releaseTask();
+      generationLocks.current.delete(lock);
     }
   };
 
@@ -189,6 +186,9 @@ const StageDirector: React.FC<Props> = ({ project, updateProject, onApiKeyError 
 
     if (!sKf?.imageUrl) return showAlert("请先生成起始帧！", { type: 'warning' });
 
+    const lock = `${shot.id}-video`;
+    if (generationLocks.current.has(lock)) return;
+    generationLocks.current.add(lock);
     let selectedModel: string = modelId || shot.videoModel || DEFAULTS.videoModel;
     // 规范化模型名称：'veo_3_1_i2v_s_fast_fl_landscape' -> 'veo'
     if (selectedModel.startsWith('veo_3_1')) {
@@ -206,27 +206,55 @@ const StageDirector: React.FC<Props> = ({ project, updateProject, onApiKeyError 
     
     const intervalId = shot.interval?.id || generateId(`int-${shot.id}`);
     
-    updateShot(shot.id, (s) => ({
+    const markGenerating = () => updateShot(shot.id, (s) => {
+      if (!canStartVideoSubmission(s, shot)) throw new Error('镜头或关键帧已变化，请重新发起生成');
+      return ({
       ...s,
       videoModel: selectedModel as any,
-      interval: s.interval ? { ...s.interval, status: 'generating', videoPrompt } : {
+      interval: s.interval ? { ...s.interval, status: 'generating', videoPrompt, jobId: undefined, submissionKey: undefined, submissionUncertain:false, pendingVideo:{duration,aspectRatio,startKeyframeId:sKf.id,endKeyframeId:eKf?.id || ''} } : {
         id: intervalId,
         startKeyframeId: sKf.id,
         endKeyframeId: eKf?.id || '',
         duration: duration,
         motionStrength: 5,
         videoPrompt,
+        pendingVideo:{duration,aspectRatio,startKeyframeId:sKf.id,endKeyframeId:eKf?.id || ''},
         status: 'generating'
       }
-    }));
+    }); });
     
+    let acceptedJobId: string | undefined;
+    let submissionKey: string | undefined;
+    let submissionPrepared = false;
     try {
       // 多服务商改造：统一解析器按显式模型 id 解析；命中网关 → 异步任务+轮询（保留状态回调）
       const gatewayModel = await resolveGatewayModel('video', selectedModel);
+      submissionKey = gatewayModel ? makeIdempotencyKey('video') : undefined;
+      if (submissionKey) {
+        await saveSubmissionSnapshot(project.id, prev => {
+          const currentShot = prev.shots.find(item => item.id === shot.id);
+          if (!canStartVideoSubmission(currentShot, shot)) {
+            throw new Error('镜头或关键帧已变化，请重新发起生成');
+          }
+          submissionPrepared = true;
+          return {
+            ...prev,
+            shots: prev.shots.map(current => current.id !== shot.id ? current : reconcileShot(current, {
+              ...current,
+              videoModel: selectedModel as any,
+              interval: {
+                ...(current.interval ?? { id: intervalId, startKeyframeId: sKf.id, endKeyframeId: eKf?.id || '', duration, motionStrength: 5 }),
+                status: 'generating', videoPrompt, jobId: undefined, submissionUncertain: false, submissionKey,
+                pendingVideo: { duration, aspectRatio, startKeyframeId: sKf.id, endKeyframeId: eKf?.id || '' },
+              },
+            }, prev.scriptData)),
+          };
+        });
+      } else { markGenerating(); submissionPrepared = true; }
       const videoUrl = gatewayModel
         ? await generateVideoWithPolling(
-            { prompt: videoPrompt, aspectRatio, duration, modelId: gatewayModel.id },
-            { onStatus: (s) => setIsAIGenerating(s === 'polling' || s === 'queued' || s === 'submitting') }
+            { prompt: videoPrompt, aspectRatio, duration, modelId: gatewayModel.id, startImage: sKf.imageUrl, endImage: eKf?.imageUrl, idempotencyKey: submissionKey },
+            { returnAssetUrl: true, onJob: jobId => { acceptedJobId = jobId; updateShot(shot.id, s => isMatchingVideoSubmission(s.interval, intervalId, submissionKey) ? ({...s, interval: {...s.interval!, jobId}}) : s); } }
           )
         : await generateVideo(
             videoPrompt,
@@ -237,13 +265,14 @@ const StageDirector: React.FC<Props> = ({ project, updateProject, onApiKeyError 
             duration
           );
 
-      updateShot(shot.id, (s) => ({
+      updateShot(shot.id, (s) => !isMatchingVideoSubmission(s.interval, intervalId, submissionKey) ? s : ({
         ...s,
-        interval: s.interval ? { ...s.interval, videoUrl, status: 'completed' } : {
+        interval: s.interval ? { ...s.interval, pendingVideo:undefined, videoUrl, duration, aspectRatio, startKeyframeId: sKf.id, endKeyframeId: eKf?.id || '', status: 'completed' } : {
           id: intervalId,
           startKeyframeId: sKf.id,
           endKeyframeId: eKf?.id || '',
-          duration: 10,
+          duration,
+          aspectRatio,
           motionStrength: 5,
           videoPrompt,
           videoUrl,
@@ -252,14 +281,17 @@ const StageDirector: React.FC<Props> = ({ project, updateProject, onApiKeyError 
       }));
     } catch (e: any) {
       console.error(e);
-      updateShot(shot.id, (s) => ({
-        ...s,
-        interval: s.interval ? { ...s.interval, status: 'failed' } : undefined
-      }));
+      updateShot(shot.id, (s) => {
+        if (!canUpdateFailedSubmission(s.interval, intervalId, submissionKey, submissionPrepared)) return s;
+        return {
+          ...s,
+          interval: { ...s.interval, status: acceptedJobId || e instanceof VideoSubmissionUncertainError ? 'generating' : 'failed', submissionUncertain: e instanceof VideoSubmissionUncertainError }
+        };
+      });
       
       if (onApiKeyError && onApiKeyError(e)) return;
-      showAlert(`视频生成失败: ${e.message}`, { type: 'error' });
-    }
+      showAlert(`${acceptedJobId || e instanceof VideoSubmissionUncertainError ? '视频任务状态待确认，请勿重复提交' : '视频生成失败'}: ${e.message}`, { type: 'error' });
+    } finally { generationLocks.current.delete(lock); }
   };
 
   // 内容审核拦截时保留叙事意图，但弱化敏感表述以便用户重试。
@@ -335,7 +367,7 @@ const StageDirector: React.FC<Props> = ({ project, updateProject, onApiKeyError 
     
     let shotsToProcess = [];
     if (isRegenerate) {
-      showAlert("确定要重新生成所有镜头的首帧吗？这将覆盖现有图片。", {
+      showAlert("确定要重新生成所有镜头的首帧吗？现有图片会保留在版本记录中，新生成将消耗积分。", {
         type: 'warning',
         showCancel: true,
         onConfirm: async () => {
@@ -677,7 +709,7 @@ const StageDirector: React.FC<Props> = ({ project, updateProject, onApiKeyError 
         </div>
       )}
 
-      <div className="h-16 border-b border-white/10 bg-slate-950/55 px-6 flex items-center justify-between shrink-0 backdrop-blur-xl">
+      <div className="min-h-16 py-3 gap-3 flex-wrap border-b border-white/10 bg-slate-950/55 px-4 flex items-center justify-between shrink-0 backdrop-blur-xl">
         <div className="flex items-center gap-4">
           <h2 className="text-lg font-bold text-white flex items-center gap-3">
             <LayoutGrid className="w-5 h-5 text-cyan-300" />
@@ -720,8 +752,11 @@ const StageDirector: React.FC<Props> = ({ project, updateProject, onApiKeyError 
         </div>
       </div>
 
+      <div className="flex flex-wrap gap-4 px-6 py-3 border-b border-white/10 text-xs text-slate-300" aria-live="polite">
+        {([['pending','待制作'],['generating','生成中'],['failed','需处理'],['ready','视频可用']] as const).map(([state,label]) => <span key={state}>{label} <strong className="text-white ml-1">{project.shots.filter(s => shotStatus(s) === state).length}</strong></span>)}
+      </div>
       <div className="flex-1 overflow-hidden flex">
-        <div className={`flex-1 overflow-y-auto p-6 transition-all duration-500 ease-in-out ${activeShotId ? 'border-r border-white/10' : ''}`}>
+        <div className={`flex-1 overflow-y-auto p-6 transition-all duration-500 ease-in-out ${activeShotId ? 'hidden xl:block border-r border-white/10' : ''}`}>
           <div className={`grid gap-4 ${activeShotId ? 'grid-cols-1 md:grid-cols-2 lg:grid-cols-2' : 'grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5'}`}>
             {project.shots.map((shot, idx) => (
               <ShotCard
@@ -737,6 +772,8 @@ const StageDirector: React.FC<Props> = ({ project, updateProject, onApiKeyError 
 
         {activeShotId && activeShot && (
           <ShotWorkbench
+            key={activeShot.id}
+            onSelectVersion={id => updateShot(activeShot.id, s => selectShotVersion(reconcileShot(s, s, project.scriptData), id))}
             shot={activeShot}
             shotIndex={activeShotIndex}
             totalShots={project.shots.length}

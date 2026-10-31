@@ -3,12 +3,12 @@
  * business params + Idempotency-Key; never targetUrl or credentials.
  */
 import { describe, it, expect, vi } from 'vitest';
-import { invokeChat } from '../services/modelGatewayClient';
+import { findVideoJobByKey, getJob, invokeChat } from '../services/modelGatewayClient';
 
 function fakeFetch() {
   const calls: any[] = [];
   const fn = vi.fn(async (url: string, init: any) => {
-    calls.push({ url, body: init?.body, headers: init?.headers });
+    calls.push({ url, body: init?.body, headers: init?.headers, signal: init?.signal });
     return {
       ok: true,
       status: 200,
@@ -19,6 +19,22 @@ function fakeFetch() {
 }
 
 describe('gateway client', () => {
+  it('passes cancellation signals to both recovery lookups', async () => {
+    const {fn,calls}=fakeFetch(); const signal=new AbortController().signal;
+    vi.stubGlobal('fetch',fn);
+    try { await findVideoJobByKey('key',{signal}); await getJob('job',{signal}); } finally { vi.unstubAllGlobals(); }
+    expect(calls.map(call=>call.signal)).toEqual([signal,signal]);
+  });
+  it('looks up a video using a header without resubmitting or exposing the key in the URL', async () => {
+    const { fn, calls } = fakeFetch();
+    vi.stubGlobal('fetch', fn);
+    try { await findVideoJobByKey('video-secret-key'); } finally { vi.unstubAllGlobals(); }
+    expect(calls).toHaveLength(1);
+    expect(calls[0].url).toContain('/video-job-by-key');
+    expect(calls[0].url).not.toContain('video-secret-key');
+    expect(calls[0].headers['Idempotency-Key']).toBe('video-secret-key');
+    expect(calls[0].body).toBeUndefined();
+  });
   it('sends modelId and idempotency key but never targetUrl or credential', async () => {
     const { fn, calls } = fakeFetch();
     // Make apiFetch use our fake: it calls global fetch under /api prefix.

@@ -114,3 +114,16 @@ describe('cuesToSrt（SRT 文本）', () => {
     expect(cuesToSrt([])).toBe('');
   });
 });
+
+
+describe('narration timing for completed shots',()=>{
+ it('keeps silent shots in the timeline and skips unfinished shots',async()=>{
+  const {buildNarrationTimeline}=await import('../services/subtitleService');
+  const shots=[{id:'a',dialogue:'第一句',interval:{videoUrl:'a',duration:3}},{id:'b',dialogue:'',interval:{videoUrl:'b',duration:5}},{id:'c',dialogue:'跳过',interval:{duration:4}},{id:'d',dialogue:'第二句',interval:{videoUrl:'d',duration:4}}] as any;
+  expect(buildNarrationTimeline(shots)).toEqual([{shotId:'a',text:'第一句',startSeconds:0,durationSeconds:3},{shotId:'d',text:'第二句',startSeconds:8,durationSeconds:4}]);
+ });
+ it('rejects completed shots with an invalid duration rather than misaligning audio',async()=>{
+  const {buildNarrationTimeline}=await import('../services/subtitleService');
+  expect(()=>buildNarrationTimeline([{id:'a',dialogue:'',interval:{videoUrl:'a',duration:0}}] as any)).toThrow();
+ });
+});

@@ -18,6 +18,7 @@ import {
 } from './modelRegistry';
 import { setGlobalApiKey as setGeminiApiKey } from './geminiService';
 import { invokeChat, invokeImage, invokeVideo, makeIdempotencyKey } from './modelGatewayClient';
+import { uploadMediaAsRef } from './apiClient';
 import { resolveGatewayModel } from './gatewayModels';
 import type { JobAcceptedV1 } from '../types/modelGateway';
 
@@ -109,6 +110,10 @@ export const generateVideo = async (options: VideoGenerateOptions): Promise<stri
   return callVideoApi(options);
 };
 
+export class VideoSubmissionUncertainError extends Error {
+  constructor() { super('视频提交结果未知，请联系管理员核对任务和扣费，暂勿重复生成'); this.name='VideoSubmissionUncertainError'; }
+}
+
 // Async video via the gateway: returns an accepted job to poll.
 // 模型经统一解析器解析显式 modelId（选择器值=网关模型 id）；单模型场景自动采用。
 // 不再看客户端目录的激活态——那是多服务商改造前的死路。
@@ -117,33 +122,55 @@ export const generateVideoGatewayJob = async (
 ): Promise<JobAcceptedV1> => {
   const gw = await resolveGatewayModel('video', (options as any).modelId);
   if (!gw) throw new Error('没有可用的网关视频模型——请到「模型配置 → 网关」添加视频能力模型');
-  return invokeVideo(
+  const frameRef = async (url?: string) => {
+    if (!url) return undefined;
+    const stored = url.match(/^\/api\/model-invocations\/media-assets\/([a-zA-Z0-9-]+)\/content$/);
+    if (stored) return stored[1];
+    let dataUrl = url;
+    if (!url.startsWith('data:')) {
+      const response = await fetch(url);
+      if (!response.ok) throw new Error('关键帧读取失败，请重新上传');
+      dataUrl = await blobToDataUrl(await response.blob());
+    }
+    return (await uploadMediaAsRef(dataUrl)).id;
+  };
+  const startAssetId = await frameRef(options.startImage);
+  const endAssetId = await frameRef(options.endImage);
+  try { return await invokeVideo(
     gw.id,
     {
       prompt: options.prompt,
       aspectRatio: (options.aspectRatio || '16:9') as any,
-      duration: (options as any).duration ?? 8,
+      duration: options.duration ?? 8,
+      startAssetId, endAssetId,
     },
-    makeIdempotencyKey('video'),
+    options.idempotencyKey ?? makeIdempotencyKey('video'),
     { signal: (options as any).signal }
-  );
+  ); } catch (error) {
+    // Once POST starts, loss of the response cannot prove that no job was created.
+    if (error instanceof TypeError || (error instanceof Error && error.name === 'AbortError') || (typeof (error as any)?.status === 'number' && (error as any).status >= 500)) throw new VideoSubmissionUncertainError();
+    throw error;
+  }
 };
 
 // Poll a gateway video job to completion and return the video as a Data URL.
 // Never auto-resubmits; a submission_uncertain job requires human action.
 export const generateVideoWithPolling = async (
   options: VideoGenerateOptions,
-  opts: { intervalMs?: number; maxWaitMs?: number; onStatus?: (status: string) => void } = {}
+  opts: { intervalMs?: number; maxWaitMs?: number; onStatus?: (status: string) => void; onJob?: (jobId: string) => void; returnAssetUrl?: boolean } = {}
 ): Promise<string> => {
   const { getJob } = await import('./modelGatewayClient');
   const job = await generateVideoGatewayJob(options);
+  opts.onJob?.(job.jobId);
   const intervalMs = opts.intervalMs ?? 5000;
   const deadline = Date.now() + (opts.maxWaitMs ?? 20 * 60 * 1000);
   for (;;) {
     const state = await getJob(job.jobId);
     opts.onStatus?.(state.status);
     if (state.status === 'succeeded' && state.resultAssetId) {
-      const contentRes = await fetch(`/api/model-invocations/media-assets/${state.resultAssetId}/content`);
+      const assetUrl = `/api/model-invocations/media-assets/${state.resultAssetId}/content`;
+      if (opts.returnAssetUrl) return assetUrl;
+      const contentRes = await fetch(assetUrl);
       if (!contentRes.ok) throw new Error(`视频获取失败 (${contentRes.status})`);
       const blob = await contentRes.blob();
       return blobToDataUrl(blob);

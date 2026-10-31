@@ -53,7 +53,7 @@ export const uploadMedia = async ({ userId, buffer, contentType, checksumSha256 
   const { rows } = await pool.query(
     `INSERT INTO media_assets (id, user_id, object_key, content_type, size_bytes, checksum_sha256, status)
      VALUES ($1, $2, $3, $4, $5, $6, 'ready')
-     RETURNING id, content_type, size_bytes`,
+     RETURNING id, object_key, content_type, size_bytes`,
     [assetId, userId, objectKey, contentType, buffer.length, checksumSha256]
   );
   const row = rows[0];

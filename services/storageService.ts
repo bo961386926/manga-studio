@@ -84,9 +84,9 @@ export const apiFetch = async (path: string, options?: RequestInit): Promise<any
         ? body.error
         : `HTTP ${res.status}`;
     const err = new Error(msg) as any;
+    err.status = res.status;
     if (typeof body.error === 'object') {
       err.code = body.error.code;
-      err.status = res.status;
     }
     throw err;
   }
@@ -182,7 +182,7 @@ export const convertImageToBase64 = (file: File): Promise<string> => {
 
 export const getConfig = async (key: string): Promise<string | null> => {
   try {
-    const value = await apiFetch(`/config/${encodeURIComponent(key)}`);
+    const value = await apiFetch(`/user/settings/${encodeURIComponent(key)}`);
     // value is already the JSON value from API; if it was stored as string, return as-is
     const normalized = typeof value === 'string' ? value : JSON.stringify(value);
     if (normalized !== null) {
@@ -206,7 +206,7 @@ export const setConfig = async (key: string, value: string): Promise<void> => {
   setLocalStorageConfig(key, serializedValue);
 
   try {
-    await apiFetch(`/config/${encodeURIComponent(key)}`, {
+    await apiFetch(`/user/settings/${encodeURIComponent(key)}`, {
       method: 'PUT',
       body: JSON.stringify({ value: parsed }),
     });
@@ -218,7 +218,7 @@ export const setConfig = async (key: string, value: string): Promise<void> => {
 export const removeConfig = async (key: string): Promise<void> => {
   removeLocalStorageConfig(key);
   try {
-    await apiFetch(`/config/${encodeURIComponent(key)}`, { method: 'DELETE' });
+    await apiFetch(`/user/settings/${encodeURIComponent(key)}`, { method: 'DELETE' });
   } catch {
     // ignore
   }

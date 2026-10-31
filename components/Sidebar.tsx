@@ -4,7 +4,7 @@ import { LayoutDashboard, FileText, Users, Clapperboard, Film, ChevronLeft, List
 
 interface SidebarProps {
   currentStage: string;
-  setStage: (stage: 'script' | 'assets' | 'director' | 'export' | 'prompts') => void;
+  setStage: (stage: 'script' | 'assets' | 'director' | 'export' | 'prompts' | 'canvas') => void;
   onExit: () => void;
   projectName?: string;
   onShowOnboarding?: () => void;
@@ -41,6 +41,7 @@ const Sidebar: React.FC<SidebarProps> = ({ currentStage, setStage, onExit, proje
   };
 
   const navItems = [
+    { id: 'canvas', label: '项目画布', icon: LayoutDashboard, sub: 'V2' },
     { id: 'script', label: '剧情创作', icon: FileText, sub: 'Phase 01' },
     { id: 'assets', label: '场景角色', icon: Users, sub: 'Phase 02' },
     { id: 'director', label: 'AI工作台', icon: Clapperboard, sub: 'Phase 03' },

@@ -59,7 +59,31 @@ export interface VideoInterval {
   motionStrength: number;
   videoUrl?: string;
   videoPrompt?: string;
+  aspectRatio?: import('./types/model').AspectRatio;
+  jobId?: string;
+  submissionKey?: string;
+  submissionUncertain?: boolean;
+  pendingVideo?: { duration: number; aspectRatio: import('./types/model').AspectRatio; startKeyframeId: string; endKeyframeId: string };
   status: 'pending' | 'generating' | 'completed' | 'failed';
+}
+
+export type ShotVersionKind = 'start' | 'end' | 'video';
+export interface ShotInputs {
+  sceneId: string;
+  sceneName?: string;
+  characters: { id: string; name?: string; variationId?: string }[];
+  references: { label: string; url: string }[];
+}
+export interface ShotVersion {
+  id: string;
+  kind: ShotVersionKind;
+  url: string;
+  createdAt?: number;
+  prompt: string;
+  model?: string;
+  inputs?: ShotInputs;
+  keyframe?: Keyframe;
+  interval?: VideoInterval;
 }
 
 export interface Shot {
@@ -73,6 +97,8 @@ export interface Shot {
   characterVariations?: { [characterId: string]: string };
   keyframes: Keyframe[];
   interval?: VideoInterval;
+  versions?: ShotVersion[];
+  generationInputs?: Partial<Record<ShotVersionKind, ShotInputs>>;
   videoModel?: string; // 统一使用字符串，具体模型 ID 由网关解析
 }
 
@@ -105,12 +131,91 @@ export interface RenderLog {
   duration?: number;
 }
 
+export interface AgentPlanStep {
+  title: string;
+  description: string;
+  /** 执行该步骤前必须满足的条件 */
+  prerequisites?: string[];
+  /** 该步骤预期写入的项目范围（只描述，不代表已执行） */
+  writeScope?: string;
+}
+
+export interface AgentPlan {
+  id: string;
+  projectId: string;
+  sourceSnapshot: string;
+  summary: string;
+  steps: AgentPlanStep[];
+  /** 模型基于当前项目识别出的阻塞项；仅作提示，不自动执行 */
+  blockers?: string[];
+  status: 'proposed' | 'approved' | 'rejected';
+  createdAt: number;
+  model?: string;
+}
+
+/** 已有项目的增量修改候选。省略 id 表示新增；带 id 表示更新现有对象。 */
+export interface AgentRevisionCharacter {
+  id?: string;
+  name: string;
+  gender?: string;
+  age?: string;
+  personality?: string;
+  visualPrompt?: string;
+}
+
+export interface AgentRevisionScene {
+  id?: string;
+  location: string;
+  time?: string;
+  atmosphere?: string;
+  visualPrompt?: string;
+}
+
+export interface AgentRevisionShot {
+  id?: string;
+  /** 引用现有场景 */
+  sceneId?: string;
+  /** 引用合并后的场景数组（现有场景在前，本候选新增场景在后） */
+  sceneIndex?: number;
+  characterIds?: string[];
+  /** 引用合并后的角色数组（现有角色在前，本候选新增角色在后） */
+  characterIndexes?: number[];
+  actionSummary: string;
+  dialogue?: string;
+  cameraMovement?: string;
+}
+
+export interface AgentRevisionProposal {
+  planId?: string;
+  projectId: string;
+  sourceSnapshot: string;
+  model: string;
+  createdAt: number;
+  characters: AgentRevisionCharacter[];
+  scenes: AgentRevisionScene[];
+  shots: AgentRevisionShot[];
+}
+
+export interface AgentBreakdownProposal {
+  planId?: string;
+  projectId: string;
+  sourceSnapshot: string;
+  model: string;
+  createdAt: number;
+  scriptData: ScriptData;
+  shots: Shot[];
+}
+
 export interface ProjectState {
   id: string;
   title: string;
   createdAt: number;
   lastModified: number;
-  stage: 'script' | 'assets' | 'director' | 'export' | 'prompts';
+  stage: 'script' | 'assets' | 'director' | 'export' | 'prompts' | 'canvas';
+  canvasLayout?: Record<string, { x: number; y: number }>;
+  agentPlan?: AgentPlan;
+  agentBreakdown?: AgentBreakdownProposal;
+  agentRevision?: AgentRevisionProposal;
   /** 列表封面（人物/场景参考图或关键帧），仅服务端列表接口返回 */
   cover?: string;
   /** 一句话梗概，仅服务端列表接口返回 */

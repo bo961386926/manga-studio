@@ -1,4 +1,6 @@
-import React from 'react';
+import React, { useState } from 'react';
+import VersionPanel from './VersionPanel';
+import GenerationCost from './GenerationCost';
 import { ChevronLeft, ChevronRight, X, Film, Edit2, MessageSquare, Sparkles, Loader2, Scissors } from 'lucide-react';
 import { Shot, Character, Scene, ProjectState, AspectRatio, VideoDuration } from '../../types';
 import SceneContext from './SceneContext';
@@ -13,6 +15,7 @@ interface ShotWorkbenchProps {
   nextShotHasStartFrame?: boolean;
   isAIOptimizing?: boolean;
   isSplittingShot?: boolean;
+  onSelectVersion: (id: string) => void;
   onClose: () => void;
   onPrevious: () => void;
   onNext: () => void;
@@ -46,6 +49,7 @@ const ShotWorkbench: React.FC<ShotWorkbenchProps> = ({
   nextShotHasStartFrame = false,
   isAIOptimizing = false,
   isSplittingShot = false,
+  onSelectVersion,
   onClose,
   onPrevious,
   onNext,
@@ -70,6 +74,7 @@ const ShotWorkbench: React.FC<ShotWorkbenchProps> = ({
   onOptimizeVideoPromptForModeration,
   onImageClick
 }) => {
+  const [view, setView] = useState<'make' | 'versions' | 'records'>('make');
   const scene = scriptData?.scenes.find(s => String(s.id) === String(shot.sceneId));
   let shotCharacterIds: string[] = [];
   const chars = shot.characters as any;
@@ -97,14 +102,14 @@ const ShotWorkbench: React.FC<ShotWorkbenchProps> = ({
   };
   
   return (
-    <div className="w-[480px] bg-slate-950/80 border-l border-white/10 flex flex-col h-full shadow-2xl shadow-cyan-950/30 animate-in slide-in-from-right-10 duration-300 relative z-20 backdrop-blur-2xl">
+    <div className="w-full xl:w-[600px] 2xl:w-[800px] shrink-0 min-w-0 bg-slate-950/95 border-l border-white/10 flex flex-col h-full shadow-2xl shadow-cyan-950/30 motion-safe:animate-in motion-safe:slide-in-from-right-10 duration-200 relative z-20 backdrop-blur-2xl">
       <div className="h-16 px-6 border-b border-white/10 flex items-center justify-between bg-white/[0.04] shrink-0">
         <div className="flex items-center gap-3">
           <span className="w-8 h-8 bg-cyan-300/10 text-cyan-200 rounded-xl flex items-center justify-center font-bold font-mono text-sm border border-cyan-200/20">
             {getShotDisplayNumber()}
           </span>
           <div>
-            <h3 className="text-white font-bold text-sm">镜头详情</h3>
+            <h3 className="text-white font-bold text-sm">镜头工作台</h3>
             <p className="text-[10px] text-zinc-500 uppercase tracking-widest">
               {shot.cameraMovement}
             </p>
@@ -113,30 +118,36 @@ const ShotWorkbench: React.FC<ShotWorkbenchProps> = ({
         
         <div className="flex items-center gap-1">
           <button
-            onClick={onPrevious}
+            aria-label="上一个镜头" onClick={onPrevious}
             disabled={shotIndex === 0}
-            className="p-2 hover:bg-white/10 rounded-xl text-zinc-400 hover:text-white disabled:opacity-20 transition-colors"
+            className="min-w-11 min-h-11 flex items-center justify-center p-2 hover:bg-white/10 rounded-xl text-zinc-400 hover:text-white disabled:opacity-20 transition-colors"
           >
             <ChevronLeft className="w-4 h-4" />
           </button>
           <button
-            onClick={onNext}
+            aria-label="下一个镜头" onClick={onNext}
             disabled={shotIndex === totalShots - 1}
-            className="p-2 hover:bg-white/10 rounded-xl text-zinc-400 hover:text-white disabled:opacity-20 transition-colors"
+            className="min-w-11 min-h-11 flex items-center justify-center p-2 hover:bg-white/10 rounded-xl text-zinc-400 hover:text-white disabled:opacity-20 transition-colors"
           >
             <ChevronRight className="w-4 h-4" />
           </button>
           <div className="w-px h-4 bg-zinc-700 mx-2"></div>
           <button
-            onClick={onClose}
-            className="p-2 hover:bg-red-900/20 rounded text-zinc-400 hover:text-red-400 transition-colors"
+            aria-label="关闭镜头工作台" onClick={onClose}
+            className="min-w-11 min-h-11 flex items-center justify-center p-2 hover:bg-red-900/20 rounded text-zinc-400 hover:text-red-400 transition-colors"
           >
             <X className="w-4 h-4" />
           </button>
         </div>
       </div>
 
-      <div className="flex-1 overflow-y-auto p-6 space-y-8">
+      <nav className="flex gap-2 px-4 py-3 border-b border-white/10" aria-label="镜头视图">
+        {([['make','制作'],['versions','版本对比'],['records','素材记录']] as const).map(([id,label]) => <button key={id} onClick={()=>setView(id)} aria-pressed={view===id} className={`min-h-11 px-4 rounded-lg text-sm focus-visible:outline focus-visible:outline-2 focus-visible:outline-cyan-300 ${view===id ? 'bg-cyan-300/15 text-cyan-200' : 'text-slate-300 hover:bg-white/5'}`}>{label}</button>)}
+      </nav>
+      <div className="flex-1 overflow-y-auto p-4 sm:p-6 space-y-6">
+        {view !== 'make' ? <VersionPanel key={view} shot={shot} scriptData={scriptData} onSelect={onSelectVersion} records={view==='records'}/> : <>
+        <GenerationCost jobId={shot.interval?.jobId} running={shot.interval?.status==='generating'}/>
+
         {scriptData && (
           <SceneContext
             shot={shot}
@@ -237,6 +248,7 @@ const ShotWorkbench: React.FC<ShotWorkbenchProps> = ({
           onOptimizeForModeration={onOptimizeVideoPromptForModeration}
           isOptimizingForModeration={isAIOptimizing}
         />
+        </>}
       </div>
     </div>
   );
