@@ -390,7 +390,11 @@ const StageScript: React.FC<Props> = ({ project, updateProject }) => {
             isProcessing={isProcessing}
             processingStep={processingStep}
             error={error}
-            onTitleChange={setLocalTitle}
+            onTitleChange={(value) => {
+              setLocalTitle(value);
+              // 标题即时保存,避免改名后刷新/重开丢失(与自定义风格输入同策略)
+              updateProject({ title: value });
+            }}
             onDurationChange={setLocalDuration}
             onLanguageChange={setLocalLanguage}
             onModelChange={setLocalModel}

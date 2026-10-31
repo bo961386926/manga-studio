@@ -19,7 +19,7 @@ const StatusPanel: React.FC<Props> = ({ project, progress, estimatedDuration }) 
         <div>
           <div className="flex items-center gap-3 mb-2">
             <h3 className="text-2xl md:text-3xl font-bold text-white tracking-tight">
-              {project.scriptData?.title || '未命名项目'}
+              {project.scriptData?.title || project.title || '未命名项目'}
             </h3>
             <span className="px-2 py-0.5 bg-cyan-300/10 border border-cyan-200/15 text-cyan-100/65 text-[10px] rounded-full uppercase font-mono tracking-wider">
               Master Sequence
