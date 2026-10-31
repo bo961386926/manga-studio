@@ -21,7 +21,7 @@ import {
   revokeVip,
   setRegistrationOpen,
 } from '../../services/adminClient';
-import { adminConfirm, adminListOrders, adminReconcile } from '../../services/paymentsClient';
+import { adminConfirm, adminListOrders, adminReconcile, adminRefund } from '../../services/paymentsClient';
 import type { OrderDTO } from '../../services/paymentsClient';
 
 const card = 'rounded-2xl border border-white/10 bg-slate-950/70 p-4';
@@ -64,7 +64,7 @@ export default function AdminPanel({ onBack }: { onBack: () => void }) {
   const [reauthPwd, setReauthPwd] = useState('');
   const [reauthBusy, setReauthBusy] = useState(false);
   const [payOrders, setPayOrders] = useState<OrderDTO[]>([]);
-  const [payFilter, setPayFilter] = useState<'pending' | 'paid' | 'cancelled'>('pending');
+  const [payFilter, setPayFilter] = useState<'pending' | 'paid' | 'cancelled' | 'refunded'>('pending');
   const [reconcile, setReconcile] = useState<Awaited<ReturnType<typeof adminReconcile>> | null>(null);
   const [confirmBusy, setConfirmBusy] = useState('');
 
@@ -89,6 +89,17 @@ export default function AdminPanel({ onBack }: { onBack: () => void }) {
       if (isReauthError(m)) { setPendingAction(() => () => confirmPayOrder(o)); setErr('需要重新验证密码'); }
       else setErr(m || '确认失败');
     } finally { setConfirmBusy(''); }
+  };
+
+  const refundPayOrder = async (o: OrderDTO) => {
+    if (!window.confirm(`确认全额退款 ¥${(o.amountCents / 100).toFixed(2)}？系统会先回收对应积分；退款结果不明确时会保留请求，可再次点击查询或重试。`)) return;
+    setConfirmBusy(o.orderNo);
+    try {
+      const result = await adminRefund(o.orderNo, o.amountCents);
+      flash(result.status === 'confirmed' ? '退款已确认' : '退款结果待确认，请使用同一订单重试');
+      await loadPayments();
+    } catch (e: any) { setErr(e?.message || '退款失败，请联系管理员处理'); }
+    finally { setConfirmBusy(''); }
   };
 
   const flash = (m: string) => {
@@ -260,7 +271,9 @@ export default function AdminPanel({ onBack }: { onBack: () => void }) {
                 <div className="mb-2 text-xs text-slate-400">近 30 天对账</div>
                 <div className="flex flex-wrap gap-4 text-sm text-slate-200">
                   <span>已支付订单 <b className="text-cyan-300">{reconcile.totals.orders}</b></span>
-                  <span>总金额 <b className="text-amber-300">¥{(Number(reconcile.totals.amount_cents) / 100).toFixed(2)}</b></span>
+                  <span>收款总额 <b className="text-amber-300">¥{(Number(reconcile.totals.amount_cents) / 100).toFixed(2)}</b></span>
+                  <span>退款总额 <b>¥{(Number(reconcile.totals.refunded_amount_cents) / 100).toFixed(2)}</b></span>
+                  <span>净收款 <b>¥{(Number(reconcile.totals.net_amount_cents) / 100).toFixed(2)}</b></span>
                   <span>会员单 <b>{reconcile.totals.vip_orders}</b></span>
                   <span>积分单 <b>{reconcile.totals.credits_orders}</b></span>
                 </div>
@@ -268,7 +281,7 @@ export default function AdminPanel({ onBack }: { onBack: () => void }) {
             )}
             <div className={card}>
               <div className="mb-3 flex items-center gap-2">
-                {(['pending', 'paid', 'cancelled'] as const).map((f) => (
+                {(['pending', 'paid', 'cancelled', 'refunded'] as const).map((f) => (
                   <button
                     key={f}
                     onClick={() => { setPayFilter(f); loadPayments(f); }}
@@ -276,7 +289,7 @@ export default function AdminPanel({ onBack }: { onBack: () => void }) {
                       payFilter === f ? 'bg-cyan-300 text-slate-950 font-bold' : 'text-slate-400 hover:text-cyan-300'
                     }`}
                   >
-                    {f === 'pending' ? '待确认' : f === 'paid' ? '已到账' : '已取消'}
+                    {f === 'pending' ? '待确认' : f === 'paid' ? '已到账' : f === 'refunded' ? '已退款' : '已取消'}
                   </button>
                 ))}
               </div>
@@ -295,7 +308,13 @@ export default function AdminPanel({ onBack }: { onBack: () => void }) {
                           {o.providerRef ? ` · 凭证:${o.providerRef}` : ''}
                         </div>
                       </div>
-                      {o.status === 'pending' ? (
+                      {o.status === 'paid' && o.channel === 'alipay_web' && o.kind === 'vip' ? (
+                        <span className="shrink-0 text-[10px] text-amber-300">会员退款需人工核验</span>
+                      ) : o.status === 'paid' && o.channel === 'alipay_web' && o.kind === 'credits' ? (
+                        <button disabled={confirmBusy === o.orderNo} onClick={() => refundPayOrder(o)} className="shrink-0 rounded-lg border border-amber-400/40 px-3 py-1 text-xs text-amber-300 disabled:opacity-50">
+                          {confirmBusy === o.orderNo ? '处理中…' : '全额退款'}
+                        </button>
+                      ) : o.status === 'pending' && o.channel === 'manual' ? (
                         <button
                           disabled={confirmBusy === o.orderNo}
                           onClick={() => confirmPayOrder(o)}
@@ -305,7 +324,7 @@ export default function AdminPanel({ onBack }: { onBack: () => void }) {
                         </button>
                       ) : (
                         <span className={`shrink-0 text-[10px] ${o.status === 'paid' ? 'text-emerald-300' : 'text-slate-500'}`}>
-                          {o.status === 'paid' ? `已入账 ${o.paidAt ? new Date(o.paidAt).toLocaleDateString('zh-CN') : ''}` : '已取消'}
+                          {o.status === 'paid' ? `已入账 ${o.paidAt ? new Date(o.paidAt).toLocaleDateString('zh-CN') : ''}` : o.status === 'pending' ? '待支付' : o.status === 'refunded' ? '已退款' : '已取消'}
                         </span>
                       )}
                     </div>

@@ -26,7 +26,9 @@ import {
   requireAdmin,
   csrfProtection,
   wrap,
+  parseCookies,
 } from './auth/middleware.js';
+import { readSession, SESSION_COOKIE } from './auth/session.js';
 import { authRouter } from './auth/routes.js';
 import { adminRouter } from './auth/admin-routes.js';
 import { migrationRouter } from './routes/migration.js';
@@ -38,6 +40,10 @@ import { startNotificationScheduler } from './notifications.js';
 import { notificationsRouter } from './routes/notifications.js';
 import { creditsRouter } from './routes/credits.js';
 import { paymentsRouter, adminPaymentsRouter } from './routes/payments.js';
+import { loadAlipayConfig, createAlipaySdk, createTradeOperations } from './payments/alipay-gateway.js';
+import { processAlipayNotification } from './payments/alipay-notify.js';
+import { getOrderByNo, confirmOrder } from './payments/index.js';
+import { validateTradeQuery } from './payments/alipay-contract.js';
 import { startBackupScheduler } from './backup.js';
 import { SERVER_CONFIG, getAllowedOrigins } from './config/env.js';
 import { metricsHandler, recordHttpRequest } from './metrics.js';
@@ -84,6 +90,42 @@ app.use('/api/projects', express.json({ limit: '100mb' }));
 app.use('/api/assets', express.json({ limit: '100mb' }));
 app.use('/api', express.json({ limit: '1mb' }));
 app.use(anonymousMutationGuard);
+
+app.post('/api/alipay/notify', express.urlencoded({ extended: false, limit: '32kb' }), async (req, res) => {
+  try {
+    const config = loadAlipayConfig();
+    const result = await processAlipayNotification(req.body, { sdk: createAlipaySdk(config), config, getOrder: getOrderByNo, settle: confirmOrder });
+    res.type('text/plain').send(result);
+  } catch {
+    res.type('text/plain').send('fail');
+  }
+});
+
+app.get('/alipay/return', async (req, res) => {
+  let state = '正在确认支付结果';
+  try {
+    if (req.query.sign && typeof req.query.out_trade_no === 'string') {
+      const sdk = createAlipaySdk(loadAlipayConfig());
+      if (sdk.checkNotifySignV2(req.query)) {
+        const session = await readSession(parseCookies(req)[SESSION_COOKIE]);
+        if (session) {
+          const order = await getOrderByNo(req.query.out_trade_no);
+          if (order && order.user_id === session.user_id && order.channel === 'alipay_web') {
+            if (order.status === 'paid') state = '支付已确认';
+            else {
+              const queryResult = await createTradeOperations(sdk).query(order.order_no);
+              if (validateTradeQuery(queryResult, order)) {
+                await confirmOrder({ orderNo: order.order_no, providerRef: queryResult.trade_no, queryResult });
+                state = '支付已确认';
+              }
+            }
+          }
+        }
+      }
+    }
+  } catch { /* Unknown results remain pending. */ }
+  if (!res.headersSent) res.type('html').send(`<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>支付结果</title><body><main><h1>${state}</h1><p>请返回应用的订单列表查看实际付款状态。</p></main></body></html>`);
+});
 
 app.use('/api/auth', authRouter);
 app.use('/api/admin', adminRouter);

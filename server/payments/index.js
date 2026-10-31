@@ -7,6 +7,8 @@ import { topupCredits } from '../credits.js';
 import { grantVip } from '../auth/entitlements.js';
 import { resolveSku } from './skus.js';
 import { trackEvent } from '../analytics.js';
+import { validatePaidNotification, validateTradeQuery } from './alipay-contract.js';
+import { loadAlipayConfig, createAlipaySdk, createPaymentForm, createTradeOperations } from './alipay-gateway.js';
 
 // ---------- 通道注册表 ----------
 // manual：无需商户资质。用户按页面说明转账（备注订单号），管理员核对凭证后确认到账。
@@ -14,6 +16,22 @@ import { trackEvent } from '../analytics.js';
 const MANUAL_ACCOUNT = process.env.PAY_MANUAL_ACCOUNT || '（管理员未配置 PAY_MANUAL_ACCOUNT，请在后台填写收款说明）';
 
 const channels = {
+  alipay_web: {
+    key: 'alipay_web', label: '支付宝网页支付',
+    prepare: () => {
+      const returnUrl = process.env.ALIPAY_RETURN_URL;
+      if (!returnUrl) throw Object.assign(new Error('支付宝回跳地址未配置'), { code: 'CHANNEL_NOT_CONFIGURED' });
+      const parsed = new URL(returnUrl);
+      if (!['http:', 'https:'].includes(parsed.protocol) || parsed.pathname !== '/alipay/return' || parsed.search || parsed.hash) throw Object.assign(new Error('支付宝回跳地址无效'), { code: 'CHANNEL_NOT_CONFIGURED' });
+      if (process.env.ALIPAY_NOTIFY_URL) {
+        const notify = new URL(process.env.ALIPAY_NOTIFY_URL);
+        if (notify.protocol !== 'https:' || notify.pathname !== '/api/alipay/notify' || notify.search || notify.hash) throw Object.assign(new Error('支付宝通知地址必须为 HTTPS 通知接口'), { code: 'CHANNEL_NOT_CONFIGURED' });
+      }
+      if (process.env.ALIPAY_MODE === 'production' && (!process.env.ALIPAY_NOTIFY_URL || parsed.protocol !== 'https:')) throw Object.assign(new Error('生产环境需要 HTTPS 回跳和通知地址'), { code: 'CHANNEL_NOT_CONFIGURED' });
+      return { sdk: createAlipaySdk(loadAlipayConfig()), returnUrl, notifyUrl: process.env.ALIPAY_NOTIFY_URL };
+    },
+    createPayment: ({ order, prepared }) => ({ mode: 'alipay_web', paymentHtml: createPaymentForm(prepared.sdk, order, prepared) }),
+  },
   manual: {
     key: 'manual',
     label: '人工转账确认',
@@ -42,15 +60,29 @@ export const createOrder = async ({ userId, skuCode, channel }) => {
   if (!sku) throw Object.assign(new Error('未知商品'), { code: 'UNKNOWN_SKU' });
   const ch = getChannel(channel);
   if (!ch) throw Object.assign(new Error('未知支付通道'), { code: 'UNKNOWN_CHANNEL' });
+  const prepared = ch.prepare?.();
 
   const orderNo = genOrderNo();
-  const { rows } = await pool.query(
-    `INSERT INTO payment_orders (order_no, user_id, sku_code, title, kind, amount_cents, payload, channel)
-     VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING *`,
-    [orderNo, userId, skuCode, sku.title, sku.kind, sku.amountCents, JSON.stringify(sku.payload), channel]
-  );
-  const pay = ch.createPayment({ order: rows[0], sku });
-  return { order: rows[0], pay };
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    if (channel === 'alipay_web') {
+      await client.query('SELECT pg_advisory_xact_lock(hashtext($1), hashtext($2))', [userId, skuCode]);
+      const pending = await client.query("SELECT 1 FROM payment_orders WHERE user_id=$1 AND sku_code=$2 AND channel='alipay_web' AND status='pending' LIMIT 1", [userId, skuCode]);
+      if (pending.rowCount) throw Object.assign(new Error('已有待确认的同类订单，请先查询支付状态'), { code: 'PAYMENT_PENDING' });
+    }
+    const { rows } = await client.query(
+      `INSERT INTO payment_orders (order_no, user_id, sku_code, title, kind, amount_cents, payload, channel)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING *`,
+      [orderNo, userId, skuCode, sku.title, sku.kind, sku.amountCents, JSON.stringify(sku.payload), channel]
+    );
+    const pay = ch.createPayment({ order: rows[0], sku, prepared });
+    await client.query('COMMIT');
+    return { order: rows[0], pay };
+  } catch (err) {
+    await client.query('ROLLBACK');
+    throw err;
+  } finally { client.release(); }
 };
 
 export const getUserOrders = async ({ userId, limit = 20 }) => {
@@ -68,6 +100,12 @@ export const getOrderByNo = async (orderNo) => {
 };
 
 export const cancelOrder = async ({ userId, orderNo }) => {
+  const existing = await getOrderByNo(orderNo);
+  if (!existing || existing.user_id !== userId || existing.status !== 'pending') throw Object.assign(new Error('订单不可取消'), { code: 'NOT_CANCELLABLE' });
+  if (existing.channel === 'alipay_web') {
+    const result = await createTradeOperations(createAlipaySdk(loadAlipayConfig())).close(orderNo);
+    if (result.code !== '10000') throw Object.assign(new Error('支付宝订单关闭失败，请稍后重试'), { code: 'NOT_CANCELLABLE' });
+  }
   const { rows } = await pool.query(
     `UPDATE payment_orders SET status='cancelled', updated_at=NOW()
      WHERE order_no=$1 AND user_id=$2 AND status='pending' RETURNING *`,
@@ -78,10 +116,23 @@ export const cancelOrder = async ({ userId, orderNo }) => {
 };
 
 // ---------- 确认入账（与通道无关，事务 + 幂等）----------
-export const confirmOrder = async ({ orderNo, adminId, providerRef = null }) => {
+export const confirmOrder = async ({ orderNo, adminId, providerRef = null, notification = null, config = null, queryResult = null }) => {
   const client = await pool.connect();
   try {
     await client.query('BEGIN');
+    const locked = await client.query('SELECT * FROM payment_orders WHERE order_no=$1 FOR UPDATE', [orderNo]);
+    const current = locked.rows[0];
+    if (notification || queryResult) {
+      if (!current || current.channel !== 'alipay_web' || !(notification ? validatePaidNotification(notification, current, config) : validateTradeQuery(queryResult, current))) {
+        throw Object.assign(new Error('支付宝通知与订单不匹配'), { code: 'PAYMENT_MISMATCH' });
+      }
+      if (current.status === 'paid' && current.provider_ref === providerRef) {
+        await client.query('COMMIT');
+        return { order: current, result: null };
+      }
+    } else if (!current || current.channel !== 'manual') {
+      throw Object.assign(new Error('该订单不能人工确认'), { code: 'NOT_CONFIRMABLE' });
+    }
     // 原子占位：只有 pending → paid 的那条更新会拿到行；并发/重复确认在此收敛。
     const { rows } = await client.query(
       `UPDATE payment_orders SET status='paid', paid_at=NOW(), paid_by_admin=$2,
@@ -101,15 +152,18 @@ export const confirmOrder = async ({ orderNo, adminId, providerRef = null }) => 
       result = { kind: 'credits', credits: order.payload.credits, balance };
     } else if (order.kind === 'vip') {
       // 续期叠加：未过期则从当前到期日起加，否则从现在起加。
+      // 不同订单可能同时入账；锁住用户维度，避免并发读取同一旧到期日。
+      await client.query("SELECT pg_advisory_xact_lock(hashtext('vip-entitlement'), hashtext($1))", [order.user_id]);
       const cur = await client.query(
         `SELECT expires_at FROM user_entitlements
          WHERE user_id=$1 AND entitlement_key='vip' AND enabled=TRUE
            AND (expires_at IS NULL OR expires_at > NOW())`,
         [order.user_id]
       );
+      const permanent = cur.rows.length > 0 && cur.rows[0].expires_at === null;
       const base = cur.rows[0]?.expires_at ? new Date(cur.rows[0].expires_at) : new Date();
-      const expiresAt = new Date(base.getTime() + order.payload.days * 86400000);
-      await grantVip({
+      const expiresAt = permanent ? null : new Date(base.getTime() + order.payload.days * 86400000);
+      if (!permanent) await grantVip({
         userId: order.user_id, expiresAt, grantedBy: adminId,
         reason: `payment:${order.order_no}`, client,
       });
@@ -149,15 +203,17 @@ export const reconcileSummary = async ({ days = 30 }) => {
     `SELECT to_char(date_trunc('day', paid_at), 'YYYY-MM-DD') AS day, channel, sku_code,
             count(*) AS orders, SUM(amount_cents) AS amount_cents
      FROM payment_orders
-     WHERE status='paid' AND paid_at >= NOW() - ($1 || ' days')::interval
+     WHERE status IN ('paid','refunded') AND paid_at >= NOW() - ($1 || ' days')::interval
      GROUP BY 1,2,3 ORDER BY 1 DESC, amount_cents DESC`,
     [String(days)]
   );
   const { rows: totals } = await pool.query(
     `SELECT count(*) AS orders, COALESCE(SUM(amount_cents),0) AS amount_cents,
             count(*) FILTER (WHERE kind='vip') AS vip_orders,
-            count(*) FILTER (WHERE kind='credits') AS credits_orders
-     FROM payment_orders WHERE status='paid' AND paid_at >= NOW() - ($1 || ' days')::interval`,
+            count(*) FILTER (WHERE kind='credits') AS credits_orders,
+            (SELECT COALESCE(SUM(amount_cents),0) FROM alipay_refunds WHERE status='confirmed' AND updated_at >= NOW() - ($1 || ' days')::interval) AS refunded_amount_cents,
+            COALESCE(SUM(amount_cents),0) - (SELECT COALESCE(SUM(amount_cents),0) FROM alipay_refunds WHERE status='confirmed' AND updated_at >= NOW() - ($1 || ' days')::interval) AS net_amount_cents
+     FROM payment_orders WHERE status IN ('paid','refunded') AND paid_at >= NOW() - ($1 || ' days')::interval`,
     [String(days)]
   );
   return { byDay: rows, totals: totals[0] };

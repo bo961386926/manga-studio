@@ -1,10 +1,18 @@
 // 充值/购买弹窗：SKU 列表 → 下单（manual 人工转账）→ 转账说明 + 我的订单。
 import React, { useEffect, useState } from 'react';
 import { X, Copy, Check, Clock, CheckCircle2, XCircle, Wallet } from 'lucide-react';
-import { listSkus, createOrder, myOrders, cancelOrder } from '../services/paymentsClient';
+import { listSkus, createOrder, myOrders, cancelOrder, checkOrder, resumeOrder } from '../services/paymentsClient';
 import type { SkuDTO, OrderDTO } from '../services/paymentsClient';
 
 const yuan = (cents: number) => (cents / 100).toFixed(2);
+
+const submitPaymentForm = (page: Window, html: string) => {
+  const form = new DOMParser().parseFromString(html, 'text/html').querySelector('form');
+  if (!form) throw new Error('支付表单无效');
+  const targetForm = page.document.importNode(form, true);
+  page.document.body.appendChild(targetForm);
+  targetForm.submit();
+};
 
 const StatusBadge = ({ status }: { status: string }) => {
   const map: Record<string, { icon: React.ReactNode; cls: string; text: string }> = {
@@ -31,7 +39,13 @@ export default function BillingModal({ open, onClose, onPaid }: Props) {
   const [error, setError] = useState('');
 
   const reloadOrders = async () => {
-    try { setOrders((await myOrders()).orders); } catch { /* 忽略 */ }
+    try {
+      const initial = (await myOrders()).orders;
+      await Promise.all(initial.filter((o) => o.status === 'pending' && o.channel === 'alipay_web').map((o) => checkOrder(o.orderNo).catch(() => null)));
+      const updated = (await myOrders()).orders;
+      setOrders(updated);
+      if (updated.some((o) => o.status === 'paid' && initial.some((previous) => previous.orderNo === o.orderNo && previous.status === 'pending'))) onPaid?.();
+    } catch { /* 暂时保留现有订单显示 */ }
   };
 
   useEffect(() => {
@@ -45,14 +59,32 @@ export default function BillingModal({ open, onClose, onPaid }: Props) {
   if (!open) return null;
 
   const buy = async (sku: SkuDTO) => {
+    const paymentPage = window.open('', '_blank');
+    if (!paymentPage) { setError('浏览器拦截了支付窗口，请允许弹窗后重试'); return; }
     setBusy(sku.code); setError(''); setPayInfo(null);
     try {
-      const { order, pay } = await createOrder(sku.code);
-      setPayInfo({ instructions: pay.instructions, orderNo: order.orderNo });
+      const { order, pay } = await createOrder(sku.code, 'alipay_web');
+      if (!pay.paymentHtml) throw new Error('支付页面不可用');
+      submitPaymentForm(paymentPage, pay.paymentHtml);
+      setPayInfo({ instructions: '请在支付宝页面完成付款，返回后查看订单状态。', orderNo: order.orderNo });
       await reloadOrders();
     } catch (e: any) {
+      paymentPage.close();
       setError(e?.message || '下单失败');
     } finally { setBusy(''); }
+  };
+
+  const resume = async (orderNo: string) => {
+    const page = window.open('', '_blank');
+    if (!page) { setError('浏览器拦截了支付窗口，请允许弹窗后重试'); return; }
+    setBusy(orderNo); setError('');
+    try {
+      const result = await resumeOrder(orderNo);
+      if (result.status === 'paid') { page.close(); onPaid?.(); await reloadOrders(); return; }
+      if (!result.pay?.paymentHtml) throw new Error('支付页面不可用');
+      submitPaymentForm(page, result.pay.paymentHtml);
+    } catch (e: any) { page.close(); setError(e?.message || '无法继续支付'); }
+    finally { setBusy(''); }
   };
 
   const cancel = async (orderNo: string) => {
@@ -109,7 +141,9 @@ export default function BillingModal({ open, onClose, onPaid }: Props) {
         )}
 
         <div className="mt-4">
-          <div className="mb-2 text-[11px] font-medium text-slate-400">我的订单</div>
+          <div className="mb-2 flex items-center justify-between text-[11px] font-medium text-slate-400">
+            <span>我的订单</span><button onClick={() => void reloadOrders()} className="text-cyan-300 hover:text-cyan-200">刷新支付状态</button>
+          </div>
           {orders.length === 0 ? (
             <div className="rounded-lg border border-dashed border-white/10 p-3 text-center text-[11px] text-slate-500">暂无订单</div>
           ) : (
@@ -122,6 +156,9 @@ export default function BillingModal({ open, onClose, onPaid }: Props) {
                   </div>
                   <div className="flex shrink-0 items-center gap-2">
                     <StatusBadge status={o.status} />
+                    {o.status === 'pending' && o.channel === 'alipay_web' && (
+                      <button disabled={busy === o.orderNo} onClick={() => resume(o.orderNo)} className="text-[10px] text-cyan-300 hover:text-cyan-200 disabled:opacity-50">继续支付</button>
+                    )}
                     {o.status === 'pending' && (
                       <button
                         disabled={busy === o.orderNo}
@@ -137,7 +174,7 @@ export default function BillingModal({ open, onClose, onPaid }: Props) {
         </div>
 
         <p className="mt-3 text-[10px] leading-relaxed text-slate-500">
-          支付方式：人工转账（管理员核对到账后自动入账）。接入支付宝/微信后此处将直接展示扫码支付。
+          支付方式：支付宝网页支付。
         </p>
       </div>
     </div>
