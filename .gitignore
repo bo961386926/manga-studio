@@ -96,3 +96,4 @@ age.key
 
 # 服务端调度备份目录（本地 dev 时 cwd=server/）
 server/backups/
+/.alipay-sandbox.json
