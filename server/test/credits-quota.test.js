@@ -207,3 +207,48 @@ test('daily quota: free video limit reached → 429 QUOTA_EXCEEDED', async () =>
   // 管理员不受限
   await assert.doesNotReject(() => assertDailyQuota({ userId, capability: 'video', isAdmin: true }));
 });
+
+
+test('concurrent video submissions with the same idempotency key call upstream once', async () => {
+  const key = `concurrent-${crypto.randomUUID()}`;
+  const before = await balance();
+  let upstreamCalls = 0;
+  const options = {
+    userId, isAdmin: false, model: videoModel(), provider: videoModel().provider,
+    idempotencyKey:key, payload:{prompt:'concurrency',aspectRatio:'16:9',duration:8},
+    deps:{fetchUpstream:async()=>{upstreamCalls++; await new Promise(r=>setTimeout(r,50)); return {taskId:'task-one'};}}
+  };
+  const results = await Promise.all(Array.from({length:8},()=>createAsyncJob(options)));
+  assert.equal(upstreamCalls,1);
+  assert.equal(new Set(results.map(r=>r.jobId)).size,1);
+  assert.equal(await balance(),before-30);
+});
+
+
+test('concurrent chat submissions with the same idempotency key call upstream once', async () => {
+ const key=`chat-race-${crypto.randomUUID()}`; let calls=0;
+ const args={userId,isAdmin:false,model:chatModel(),provider:{id:providerId,base_url:'https://mock.example',auth_type:'none'},operation:'chat',idempotencyKey:key,payload:{prompt:'race'},buildRequest:()=>({}),parseResponse:()=>{},uploadResult:async({client,invocationId,upstreamResult})=>{const {storeTextResult}=await import('../model-gateway/gateway.js');await storeTextResult(client,{invocationId,text:upstreamResult.content});return {kind:'chat',content:upstreamResult.content}},deps:{fetchUpstream:async()=>{calls++;await new Promise(r=>setTimeout(r,50));return {content:'ok'}}}};
+ const before=await balance();await Promise.all(Array.from({length:8},()=>invokeSync(args)));
+ assert.equal(calls,1);assert.equal(await balance(),before-1);
+});
+
+
+test('repeated refunds do not credit the same invocation twice', async () => {
+ const {withUserContext}=await import('../db.js');const {deductCredits,refundCredits}=await import('../credits.js');
+ const refId=crypto.randomUUID(), before=await balance();
+ await withUserContext({userId,isAdmin:false},client=>deductCredits(client,{userId,cost:7,refId}));
+ await Promise.all(Array.from({length:4},()=>withUserContext({userId,isAdmin:false},client=>refundCredits(client,{userId,cost:7,refId}))));
+ assert.equal(await balance(),before);
+});
+
+test('video refund uses the original debit even when the configured price changes', async () => {
+ const {setSystemSetting,removeSystemSetting}=await import('../repositories/settings.js');const {cancelJob}=await import('../model-gateway/gateway.js');
+ const before=await balance();
+ try {
+  await setSystemSetting('credit_price',{video:7});
+  const accepted=await createAsyncJob({userId,isAdmin:false,model:videoModel(),provider:videoModel().provider,idempotencyKey:`price-${crypto.randomUUID()}`,payload:{prompt:'p',aspectRatio:'16:9',duration:8},deps:{fetchUpstream:async()=>({taskId:'test'})}});
+  await setSystemSetting('credit_price',{video:19});
+  await cancelJob({userId,isAdmin:false,jobId:accepted.jobId});
+  assert.equal(await balance(),before);
+ } finally { await removeSystemSetting('credit_price'); }
+});

@@ -105,19 +105,31 @@ export const topupCredits = async (client, { userId, amount, refId, reason = 'to
   return balanceAfter;
 };
 
-export const refundCredits = async (client, { userId, cost, refId }) => {
-  if (cost <= 0) return null;
+export const refundCredits = async (client, { userId, refId }) => {
   await ensureCreditAccount(client, userId);
+  // Serialize refunds for this account. The ledger is authoritative: prices may
+  // have changed since submission, and a repeated refund must not credit twice.
+  const { rows: accounts } = await client.query(
+    'SELECT balance FROM credit_accounts WHERE user_id = $1 FOR UPDATE', [userId]
+  );
+  const { rows: entries } = await client.query(
+    `SELECT idempotency_key, delta FROM credit_ledger
+     WHERE user_id = $1 AND idempotency_key IN ($2, $3)`,
+    [userId, `inv:${refId}`, `refund:${refId}`]
+  );
+  if (entries.some(entry => entry.idempotency_key === `refund:${refId}`)) return accounts[0]?.balance ?? 0;
+  const debit = entries.find(entry => entry.idempotency_key === `inv:${refId}`);
+  const amount = debit ? -Number(debit.delta) : 0;
+  if (!(amount > 0)) return accounts[0]?.balance ?? 0;
   const { rows: updated } = await client.query(
     `UPDATE credit_accounts SET balance = balance + $2, updated_at = NOW() WHERE user_id = $1 RETURNING balance`,
-    [userId, cost]
+    [userId, amount]
   );
   const balanceAfter = updated[0].balance;
   await client.query(
     `INSERT INTO credit_ledger (user_id, delta, balance_after, reason, ref_type, ref_id, idempotency_key)
-     VALUES ($1, $2, $3, 'refund', 'invocation', $4, $5)
-     ON CONFLICT (idempotency_key) DO NOTHING`,
-    [userId, cost, balanceAfter, refId, `refund:${refId}`]
+     VALUES ($1, $2, $3, 'refund', 'invocation', $4, $5)`,
+    [userId, amount, balanceAfter, refId, `refund:${refId}`]
   );
   return balanceAfter;
 };

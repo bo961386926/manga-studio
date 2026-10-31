@@ -3,7 +3,8 @@ import { Router } from 'express';
 import { pool } from '../db.js';
 import { requireUser, wrap } from '../auth/middleware.js';
 import { PolicyError } from '../model-gateway/policy.js';
-import { getBalance } from '../credits.js';
+import { getJobCost } from '../repositories/shot-cost.js';
+import { getBalance, creditCost } from '../credits.js';
 import { checkIn, redeemCode, getReferralInfo } from '../activities.js';
 import { trackEvent } from '../analytics.js';
 
@@ -57,3 +58,16 @@ creditsRouter.get(
     res.json({ balance, ledger: rows });
   })
 );
+
+creditsRouter.get('/prices', wrap(async (_req, res) => {
+  res.set('Cache-Control', 'no-store');
+  res.json({ image: await creditCost(null, 'image'), video: await creditCost(null, 'video') });
+}));
+
+creditsRouter.get('/jobs/:jobId', wrap(async (req, res) => {
+  if (!/^[0-9a-f-]{36}$/i.test(req.params.jobId)) return res.status(400).json({error:'Invalid job id'});
+  const cost = await getJobCost(pool, req.user.user_id, req.params.jobId);
+  res.set('Cache-Control', 'no-store');
+  if (!cost) return res.status(404).json({error:'Job not found'});
+  res.json(cost);
+}));
