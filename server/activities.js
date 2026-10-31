@@ -45,7 +45,11 @@ export const checkIn = async (userId) => {
   const base = await settingsNum('checkin_base_credits', 2);
   const max = await settingsNum('checkin_max_credits', 10);
   return withTransaction(async (client) => {
-    const today = new Date().toISOString().slice(0, 10);
+    // 幂等键日期必须与 checkin_date/连签窗口同源（CURRENT_DATE），
+    // 不能用 JS 的 UTC 日期：DB 时区非 UTC 时凌晨窗口会错位一天，
+    // 造成同一日历日重复签到、重复发分。
+    const { rows: [todayRow] } = await client.query("SELECT to_char(CURRENT_DATE, 'YYYY-MM-DD') AS today");
+    const today = todayRow.today;
     const key = `ck:${userId}:${today}`;
     const dup = await client.query('SELECT 1 FROM check_ins WHERE idempotency_key = $1', [key]);
     if (dup.rows.length) {
