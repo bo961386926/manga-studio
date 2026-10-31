@@ -5,7 +5,8 @@ import { ProjectState } from '../../types';
 import { downloadMasterVideo, downloadSourceAssets } from '../../services/exportService';
 import { mergeShotsToSingleMp4 } from '../../services/videoMerger';
 import { invokeTts, listModels, makeIdempotencyKey } from '../../services/modelGatewayClient';
-import { buildSubtitleCues, cuesToSrt } from '../../services/subtitleService';
+import { buildSubtitleCues, cuesToSrt, buildNarrationTimeline } from '../../services/subtitleService';
+import { withActualVideoDurations } from '../../services/videoDuration';
 import { STYLES } from './constants';
 import {
   calculateEstimatedDuration,
@@ -41,6 +42,8 @@ const StageExport: React.FC<Props> = ({ project }) => {
   const [assetsProgress, setAssetsProgress] = useState(0);
 
   const [isMerging, setIsMerging] = useState(false);
+  const [isPreparingSrt, setIsPreparingSrt] = useState(false);
+  const srtLock = useRef(false);
   const [mergePhase, setMergePhase] = useState('');
   const [mergeProgress, setMergeProgress] = useState(0);
 
@@ -49,6 +52,8 @@ const StageExport: React.FC<Props> = ({ project }) => {
   const [subtitleSource, setSubtitleSource] = useState<'dialogue' | 'action'>('dialogue');
   const [dubNarration, setDubNarration] = useState(false);
   const [bgmFile, setBgmFile] = useState<File | null>(null);
+  // 配音/BGM 与视频原声混合；关闭时导出音轨仅含配音/BGM（替换原声）
+  const [keepOriginalAudio, setKeepOriginalAudio] = useState(false);
 
   const [showLogsModal, setShowLogsModal] = useState(false);
   const [expandedLogId, setExpandedLogId] = useState<string | null>(null);
@@ -149,8 +154,7 @@ const StageExport: React.FC<Props> = ({ project }) => {
     }
   };
 
-  // 字幕时间轴与导出合并共用同一片段集合与顺序（只累计已完成视频的镜头）
-  const currentSubtitleCues = buildSubtitleCues(project.shots, { useActionSummary: subtitleSource === 'action' });
+  // 字幕与配音使用已完成的视频片段，并在导出时读取实际时长。
   const dialogueShotCount = completedShots.filter(s => (s.dialogue || '').trim()).length;
   const actionShotCount = completedShots.filter(s => (s.actionSummary || '').trim()).length;
 
@@ -159,26 +163,35 @@ const StageExport: React.FC<Props> = ({ project }) => {
     setIsMerging(true);
     setMergeProgress(0);
     try {
+      let timelineShots = completedShots;
+      if (burnSubtitles || dubNarration) {
+        setMergePhase('正在读取视频实际时长...');
+        timelineShots = await withActualVideoDurations(completedShots, undefined, (done, total) => {
+          setMergePhase(`正在读取视频时长 ${done}/${total}...`);
+        });
+      }
       // ② 配音：逐镜头 TTS（仅含台词镜头，按顺序 concat）；BGM 上传文件
       const mergeOptions: Record<string, unknown> = {};
-      if (burnSubtitles) mergeOptions.subtitleCues = currentSubtitleCues;
+      if (burnSubtitles) mergeOptions.subtitleCues = buildSubtitleCues(timelineShots, { useActionSummary: subtitleSource === 'action' });
       if (dubNarration) {
         const models = await listModels();
         const ttsModel = models.find(m => m.capability === 'tts');
         if (!ttsModel) throw new Error('未找到 TTS 配音模型，请先在「模型网关」配置 tts 能力模型');
         const narrationData: Uint8Array[] = [];
-        const narrShots = completedShots.filter(s => (s.dialogue || '').trim());
+        const narrShots = buildNarrationTimeline(timelineShots);
         for (let i = 0; i < narrShots.length; i++) {
           setMergePhase(`配音 ${i + 1}/${narrShots.length}...`);
           setMergeProgress(Math.round(((i + 1) / narrShots.length) * 15));
-          const r = await invokeTts(ttsModel.id, { prompt: narrShots[i].dialogue.trim() }, makeIdempotencyKey('tts'));
+          const r = await invokeTts(ttsModel.id, { prompt: narrShots[i].text }, makeIdempotencyKey('tts'));
           const res = await fetch(`/api/model-invocations/media-assets/${r.assetId}/content`);
           if (!res.ok) throw new Error(`配音音频下载失败: HTTP ${res.status}`);
           narrationData.push(new Uint8Array(await res.arrayBuffer()));
         }
         mergeOptions.narrationData = narrationData;
+        mergeOptions.narrationTimings = narrShots.map(({startSeconds,durationSeconds})=>({startSeconds,durationSeconds}));
       }
       if (bgmFile) mergeOptions.bgmData = new Uint8Array(await bgmFile.arrayBuffer());
+      if (dubNarration || bgmFile) mergeOptions.keepOriginalAudio = keepOriginalAudio;
       await mergeShotsToSingleMp4(
         project.shots,
         project.scriptData?.title || project.title,
@@ -202,20 +215,39 @@ const StageExport: React.FC<Props> = ({ project }) => {
     }
   };
 
-  const handleDownloadSrt = () => {
-    if (currentSubtitleCues.length === 0) {
+  const handleDownloadSrt = async () => {
+    if (srtLock.current) return;
+    if ((subtitleSource === 'action' ? actionShotCount : dialogueShotCount) === 0) {
       showAlert('没有可用的字幕内容：镜头缺台词或未渲染完成。可把字幕源切换为「动作描述」再试。', { type: 'warning' });
       return;
     }
-    const blob = new Blob([cuesToSrt(currentSubtitleCues)], { type: 'text/plain;charset=utf-8' });
+    srtLock.current = true;
+    setIsPreparingSrt(true);
+    let cues;
+    try {
+      const shots = await withActualVideoDurations(completedShots);
+      cues = buildSubtitleCues(shots, { useActionSummary: subtitleSource === 'action' });
+    } catch (error) {
+      showAlert(`字幕导出失败：${error instanceof Error ? error.message : '无法读取视频时长'}`, { type: 'error' });
+      return;
+    } finally {
+      srtLock.current = false;
+      setIsPreparingSrt(false);
+    }
+    const blob = new Blob([cuesToSrt(cues)], { type: 'text/plain;charset=utf-8' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
     a.download = `${project.scriptData?.title || project.title || 'master'}.srt`;
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
-    URL.revokeObjectURL(url);
+    try {
+      document.body.appendChild(a);
+      a.click();
+    } catch (error) {
+      showAlert(`字幕下载失败：${error instanceof Error ? error.message : '未知错误'}`, { type: 'error' });
+    } finally {
+      a.remove();
+      URL.revokeObjectURL(url);
+    }
   };
 
   const handleDownloadAssets = async () => {
@@ -338,7 +370,7 @@ const StageExport: React.FC<Props> = ({ project }) => {
                       className="accent-cyan-400 w-3.5 h-3.5"
                     />
                     AI 配音（TTS）
-                    <span className="text-zinc-500">（按台词镜头顺序拼接）</span>
+                    <span className="text-zinc-500">（按镜头时间安排）</span>
                   </label>
                   <label className="flex items-center gap-1.5 text-xs text-zinc-300 cursor-pointer">
                     <input
@@ -349,6 +381,25 @@ const StageExport: React.FC<Props> = ({ project }) => {
                     />
                     BGM
                   </label>
+                  {(dubNarration || bgmFile) && (
+                    <>
+                      <label className="flex items-center gap-1.5 text-xs text-zinc-300 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={keepOriginalAudio}
+                          onChange={(e) => setKeepOriginalAudio(e.target.checked)}
+                          className="accent-cyan-400 w-3.5 h-3.5"
+                        />
+                        保留视频原声
+                        <span className="text-zinc-500">（与配音/BGM 混合）</span>
+                      </label>
+                      <p className={`text-xs ${keepOriginalAudio ? 'text-emerald-300' : 'text-amber-300'}`}>
+                        {keepOriginalAudio
+                          ? '导出音轨 = 视频原声 + 配音/BGM 混合（自动限幅防爆音）。'
+                          : '添加配音或背景音乐时，导出音轨将由所选配音和背景音乐组成，不包含视频原声。'}
+                      </p>
+                    </>
+                  )}
                   <div className="flex items-center gap-2">
                     <select
                       value={subtitleSource}
@@ -360,9 +411,10 @@ const StageExport: React.FC<Props> = ({ project }) => {
                     </select>
                     <button
                       onClick={handleDownloadSrt}
+                      disabled={isPreparingSrt}
                       className="px-2.5 py-1.5 text-[11px] rounded-lg border border-white/10 text-zinc-300 hover:bg-white/5 transition-colors"
                     >
-                      下载 SRT
+                      {isPreparingSrt ? '正在准备字幕…' : '下载 SRT'}
                     </button>
                   </div>
                 </div>

@@ -6,11 +6,10 @@ import type { SubtitleCue } from './subtitleService';
 import { probeVideoWidth, renderCuePng } from './subtitleCanvas';
 
 let ffmpegInstance: FFmpeg | null = null;
+let exportInProgress = false;
 // 模块级进度回调，避免重复注册 listener 导致回调累积
 let progressHandler: ((progress: number) => void) | null = null;
-
 const CORE_BASE = '/ffmpeg';
-
 async function loadFfmpeg(onProgress?: (phase: string, progress: number) => void): Promise<FFmpeg> {
   if (ffmpegInstance) return ffmpegInstance;
   const ffmpeg = new FFmpeg();
@@ -39,6 +38,18 @@ export interface SubtitleOverlay {
 
 // between(t,…) 里的秒数：最多 3 位小数并去掉尾零（0 → '0'，3.5 → '3.5'）
 const fmtEnableSeconds = (n: number): string => String(Math.round(n * 1000) / 1000);
+
+/** Audio mix labels are relative to the first audio input; prepend video/overlay inputs. */
+export const offsetAudioInputLabels = (filter: string, offset: number): string =>
+  filter.replace(/\[(\d+):a\]/g, (_, n) => `[${Number(n) + offset}:a]`);
+
+/**
+ * 原声哨兵：混音计划用 [orig:a] 引用 concat 视频自身的音轨。
+ * 该标签不含数字，offsetAudioInputLabels 不会移动它；
+ * 执行层在移位后调用本函数把它解析为绝对输入 [0:a]（concat 视频恒为输入 0）。
+ */
+export const resolveOriginalAudioLabel = (filter: string): string =>
+  filter.replace('[orig:a]', '[0:a]');
 
 /** 字幕叠加计划：每条 cue 一个 PNG 文件与时间窗 */
 export const buildSubtitleOverlayPlan = (cues: SubtitleCue[]): SubtitleOverlay[] =>
@@ -74,19 +85,21 @@ export const buildSubtitleMergeArgs = (options: {
     ? {
         inputs: audioMix.inputs,
         outLabel: audioMix.outLabel,
-        filter: audioMix.filter.replace(/\[(\d+):a\]/g, (_, n) => `[${Number(n) + overlays.length + 1}:a]`),
+        filter: resolveOriginalAudioLabel(offsetAudioInputLabels(audioMix.filter, overlays.length + 1)),
       }
     : undefined;
   return [
+    '-y',
     '-f', 'concat', '-safe', '0',
     '-i', listFile,
     ...inputs,
     ...(shifted ? audioMix!.inputs : []),
     '-filter_complex', shifted ? `${chain};${shifted.filter}` : chain,
     '-map', '[vout]',
-    ...(shifted ? ['-map', `[${shifted.outLabel}]`] : []),
+    ...(shifted ? ['-map', `[${shifted.outLabel}]`] : ['-map', '0:a?']),
     '-c:v', 'libx264', '-preset', 'fast', '-crf', '23',
     '-c:a', 'aac',
+    ...(audioMix ? ['-shortest'] : []),
     outputName,
   ];
 };
@@ -104,8 +117,11 @@ export interface MergeOptions {
   bgmVolume?: number;
   /** 旁白音频二进制（mp3，按镜头顺序；执行层写入虚拟 FS） */
   narrationData?: Uint8Array[];
+  narrationTimings?: {startSeconds:number;durationSeconds:number}[];
   /** BGM 音频二进制（mp3，执行层写入虚拟 FS） */
   bgmData?: Uint8Array;
+  /** 保留合并视频的原声并与配音/BGM 混合（默认 false：替换原声） */
+  keepOriginalAudio?: boolean;
 }
 
 /**
@@ -125,17 +141,28 @@ export async function mergeShotsToSingleMp4(
   const burnSubtitles = subtitleCues.length > 0;
   const pngFiles: string[] = [];
 
-  const ffmpeg = await loadFfmpeg(onProgress);
+  if (exportInProgress) throw new Error('已有视频正在导出，请等待完成后重试');
+  exportInProgress = true;
+  let ffmpeg: FFmpeg;
+  try {
+    ffmpeg = await loadFfmpeg(onProgress);
+  } catch (error) {
+    exportInProgress = false;
+    throw error;
+  }
+  const files: string[] = [];
+  const temporaryFiles = ['concat_list.txt', 'output.mp4', 'bgm_track.mp3'];
+
+  try {
 
   // 1. 把每个片段写入 ffmpeg 虚拟文件系统
   onProgress?.('正在准备视频片段...', 8);
-  const files: string[] = [];
   for (let i = 0; i < completed.length; i++) {
     const shot = completed[i];
     const name = `shot_${String(i + 1).padStart(3, '0')}.mp4`;
     const data = await fetchFile(shot.interval!.videoUrl!);
-    await ffmpeg.writeFile(name, data);
     files.push(name);
+    await ffmpeg.writeFile(name, data);
     onProgress?.(
       `准备片段 ${i + 1}/${completed.length}...`,
       8 + Math.round(((i + 1) / completed.length) * 12)
@@ -150,6 +177,7 @@ export async function mergeShotsToSingleMp4(
   const narrationPaths: string[] = [];
   for (let i = 0; i < (options?.narrationData?.length ?? 0); i++) {
     const name = `narr_${String(i + 1).padStart(3, '0')}.mp3`;
+    temporaryFiles.push(name);
     await ffmpeg.writeFile(name, options!.narrationData![i]);
     narrationPaths.push(name);
   }
@@ -158,7 +186,13 @@ export async function mergeShotsToSingleMp4(
     await ffmpeg.writeFile('bgm_track.mp3', options.bgmData);
     bgmPath = 'bgm_track.mp3';
   }
-  const audioMix = buildAudioMixPlan({ narrationPaths, bgmPath, bgmVolume: options?.bgmVolume });
+  const audioMix = buildAudioMixPlan({
+    narrationPaths,
+    narrationTimings: options?.narrationTimings,
+    bgmPath,
+    bgmVolume: options?.bgmVolume,
+    originalAudio: options?.keepOriginalAudio === true,
+  });
 
   if (burnSubtitles) {
     // 3a. 烧录字幕路径：滤镜必须重编码，先渲染字幕 PNG，再 overlay 合成
@@ -171,8 +205,8 @@ export async function mergeShotsToSingleMp4(
     }
     for (let i = 0; i < overlays.length; i++) {
       const png = await draw(subtitleCues[i]);
-      await ffmpeg.writeFile(overlays[i].file, png);
       pngFiles.push(overlays[i].file);
+      await ffmpeg.writeFile(overlays[i].file, png);
       onProgress?.(
         `正在渲染字幕 ${i + 1}/${overlays.length}...`,
         18 + Math.round(((i + 1) / overlays.length) * 4)
@@ -192,7 +226,11 @@ export async function mergeShotsToSingleMp4(
     const exitCode = await ffmpeg.exec(args);
     progressHandler = null;
     if (exitCode !== 0) {
-      throw new Error('字幕合成失败（ffmpeg 返回非零退出码）');
+      throw new Error(
+        options?.keepOriginalAudio
+          ? '字幕合成失败（ffmpeg 返回非零退出码）。若开启了「保留视频原声」，可能是个别片段没有音频轨，可关闭该选项后重试。'
+          : '字幕合成失败（ffmpeg 返回非零退出码）'
+      );
     }
   } else {
     // 3b. 无字幕：先尝试 stream copy（快），失败/为空则重编码（慢但兼容不同来源）
@@ -205,6 +243,7 @@ export async function mergeShotsToSingleMp4(
       if (!audioMix) {
         onProgress?.('正在合并（快速模式）...', 22);
         const exitCode = await ffmpeg.exec([
+          '-y',
           '-f', 'concat', '-safe', '0',
           '-i', 'concat_list.txt',
           '-c', 'copy',
@@ -221,18 +260,21 @@ export async function mergeShotsToSingleMp4(
 
     if (!merged) {
       onProgress?.(audioMix ? '正在混音并重编码（较慢）...' : '片段编码不一致，正在重新编码（较慢）...', 20);
-      progressHandler = (p) => {
-        onProgress?.(audioMix ? '正在混音并重编码...' : '正在重新编码...', Math.min(82, 20 + Math.round(p * 62)));
-      };
-      await ffmpeg.exec([
-        '-f', 'concat', '-safe', '0',
-        '-i', 'concat_list.txt',
-        ...(audioMix ? audioMix.inputs : []),
-        ...(audioMix ? ['-filter_complex', audioMix.filter, '-map', '0:v', '-map', `[${audioMix.outLabel}]`] : []),
-        '-c:v', 'libx264', '-preset', 'fast', '-crf', '23',
-        '-c:a', 'aac',
-        'output.mp4'
-      ]);
+    progressHandler = (p) => {
+      onProgress?.(audioMix ? '正在混音并重编码...' : '正在重新编码...', Math.min(82, 20 + Math.round(p * 62)));
+    };
+    const exitCode = await ffmpeg.exec(buildReencodeMergeArgs({
+      listFile: 'concat_list.txt',
+      outputName: 'output.mp4',
+      audioMix,
+    }));
+    if (exitCode !== 0) {
+      throw new Error(
+        options?.keepOriginalAudio
+          ? '视频合成失败（ffmpeg 返回非零退出码）。若开启了「保留视频原声」，可能是个别片段没有音频轨，可关闭该选项后重试。'
+          : '视频合成失败（ffmpeg 返回非零退出码）'
+      );
+    }
     }
 
     progressHandler = null;
@@ -246,29 +288,33 @@ export async function mergeShotsToSingleMp4(
   const a = document.createElement('a');
   a.href = url;
   a.download = `${outputName || 'master'}.mp4`;
-  document.body.appendChild(a);
-  a.click();
-  document.body.removeChild(a);
-  URL.revokeObjectURL(url);
-
-  // 5. 清理虚拟文件系统
-  for (const f of files) {
-    try { await ffmpeg.deleteFile(f); } catch (_) { /* ignore */ }
+  try {
+    document.body.appendChild(a);
+    a.click();
+  } finally {
+    a.remove();
+    URL.revokeObjectURL(url);
   }
-  for (const f of pngFiles) {
-    try { await ffmpeg.deleteFile(f); } catch (_) { /* ignore */ }
-  }
-  try { await ffmpeg.deleteFile('concat_list.txt'); } catch (_) { /* ignore */ }
-  try { await ffmpeg.deleteFile('output.mp4'); } catch (_) { /* ignore */ }
 
   onProgress?.('完成！', 100);
+  } finally {
+    progressHandler = null;
+    for (const file of [...files, ...pngFiles, ...temporaryFiles]) {
+      try { await ffmpeg.deleteFile(file); } catch (_) { /* file may not exist */ }
+    }
+    exportInProgress = false;
+  }
 }
 
 // ===== ② 音频混音：旁白串联 + BGM 循环垫底（amix，duration=first 以旁白为准）=====
+// originalAudio=true 时把 concat 视频自身的音轨（哨兵 [orig:a] → 绝对输入 0）
+// 一并混入：amix 以原声长度为基准（duration=first），normalize=0 保持响度，
+// alimiter 限幅防止原声+旁白+BGM 叠加削波。
 export interface AudioMixPlan { inputs: string[]; filter: string; outLabel: string; }
 export const buildAudioMixPlan = (
-  { narrationPaths, bgmPath, bgmVolume = 0.25 }: { narrationPaths: string[]; bgmPath?: string; bgmVolume?: number }
+  { narrationPaths, narrationTimings, bgmPath, bgmVolume = 0.25, originalAudio = false, originalAudioVolume = 1 }: { narrationPaths: string[]; narrationTimings?: {startSeconds:number;durationSeconds:number}[]; bgmPath?: string; bgmVolume?: number; originalAudio?: boolean; originalAudioVolume?: number }
 ): AudioMixPlan | null => {
+  if (narrationTimings && (narrationTimings.length !== narrationPaths.length || narrationTimings.some(t=>!Number.isFinite(t.startSeconds)||t.startSeconds<0||!Number.isFinite(t.durationSeconds)||t.durationSeconds<=0))) throw new Error('配音时间信息无效');
   const hasNarration = narrationPaths.length > 0;
   if (!hasNarration && !bgmPath) return null;
   const inputs: string[] = [];
@@ -279,17 +325,53 @@ export const buildAudioMixPlan = (
     inputs.push('-stream_loop', '-1', '-i', bgmPath);
   }
   const parts: string[] = [];
-  if (hasNarration) {
-    const narrIn = narrationPaths.map((_, i) => `[${i}:a]`).join('');
-    parts.push(`${narrIn}concat=n=${narrationPaths.length}:v=0:a=1[narr]`);
+  const finalInputs: string[] = [];
+  if (originalAudio) {
+    parts.push(`[orig:a]volume=${originalAudioVolume}[origa]`);
+    finalInputs.push('[origa]');
   }
-  if (bgmIndex >= 0) parts.push(`[${bgmIndex}:a]volume=${bgmVolume}[bgm]`);
-  if (hasNarration && bgmIndex >= 0) {
-    parts.push(`[narr][bgm]amix=inputs=2:duration=first[aout]`);
-  } else if (hasNarration) {
-    parts.push(`[narr]anull[aout]`);
+  if (hasNarration) {
+    if (narrationTimings) {
+      narrationTimings.forEach((timing,i)=>parts.push(`[${i}:a]atrim=duration=${timing.durationSeconds},asetpts=PTS-STARTPTS,adelay=${Math.round(timing.startSeconds*1000)}:all=1[n${i}]`));
+      const narrIn=narrationPaths.map((_,i)=>`[n${i}]`).join('');
+      parts.push(`${narrIn}amix=inputs=${narrationPaths.length}:duration=longest:normalize=0,apad[narr]`);
+    } else {
+      const narrIn = narrationPaths.map((_, i) => `[${i}:a]`).join('');
+      parts.push(`${narrIn}concat=n=${narrationPaths.length}:v=0:a=1,apad[narr]`);
+    }
+    finalInputs.push('[narr]');
+  }
+  if (bgmIndex >= 0) {
+    parts.push(`[${bgmIndex}:a]volume=${bgmVolume}[bgm]`);
+    finalInputs.push('[bgm]');
+  }
+  if (finalInputs.length >= 2) {
+    const mixArgs = originalAudio ? ':normalize=0,alimiter=limit=0.98:level=0' : '';
+    parts.push(`${finalInputs.join('')}amix=inputs=${finalInputs.length}:duration=first${mixArgs}[aout]`);
   } else {
-    parts.push(`[bgm]anull[aout]`);
+    parts.push(`${finalInputs[0]}anull[aout]`);
   }
   return { inputs, filter: parts.join(';'), outLabel: 'aout' };
+};
+
+/** 无字幕重编码路径的 ffmpeg 参数：可选混音（原声哨兵在移位后解析为绝对输入 0）。 */
+export const buildReencodeMergeArgs = (options: {
+  listFile: string;
+  outputName: string;
+  audioMix?: AudioMixPlan;
+}): string[] => {
+  const { listFile, outputName, audioMix } = options;
+  return [
+    '-y',
+    '-f', 'concat', '-safe', '0',
+    '-i', listFile,
+    ...(audioMix ? audioMix.inputs : []),
+    ...(audioMix
+      ? ['-filter_complex', resolveOriginalAudioLabel(offsetAudioInputLabels(audioMix.filter, 1)), '-map', '0:v', '-map', `[${audioMix.outLabel}]`]
+      : []),
+    '-c:v', 'libx264', '-preset', 'fast', '-crf', '23',
+    '-c:a', 'aac',
+    ...(audioMix ? ['-shortest'] : []),
+    outputName,
+  ];
 };
