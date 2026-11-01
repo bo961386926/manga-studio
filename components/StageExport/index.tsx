@@ -164,7 +164,7 @@ const StageExport: React.FC<Props> = ({ project }) => {
     setMergeProgress(0);
     try {
       let timelineShots = completedShots;
-      if (burnSubtitles || dubNarration) {
+      if (burnSubtitles || dubNarration || bgmFile) {
         setMergePhase('正在读取视频实际时长...');
         timelineShots = await withActualVideoDurations(completedShots, undefined, (done, total) => {
           setMergePhase(`正在读取视频时长 ${done}/${total}...`);
@@ -193,7 +193,7 @@ const StageExport: React.FC<Props> = ({ project }) => {
       if (bgmFile) mergeOptions.bgmData = new Uint8Array(await bgmFile.arrayBuffer());
       if (dubNarration || bgmFile) mergeOptions.keepOriginalAudio = keepOriginalAudio;
       await mergeShotsToSingleMp4(
-        project.shots,
+        timelineShots,
         project.scriptData?.title || project.title,
         (phase, prog) => {
           setMergePhase(phase);

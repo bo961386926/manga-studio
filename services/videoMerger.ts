@@ -65,8 +65,10 @@ export const buildSubtitleMergeArgs = (options: {
   outputName: string;
   overlays: SubtitleOverlay[];
   audioMix?: AudioMixPlan;
+  /** 成片实际时长；有混音时用于 -t 截断无限循环的 BGM（wasm 下 -shortest 不保证终止） */
+  duration?: number;
 }): string[] => {
-  const { listFile, outputName, overlays, audioMix } = options;
+  const { listFile, outputName, overlays, audioMix, duration } = options;
   if (overlays.length === 0) {
     throw new Error('字幕叠加计划为空');
   }
@@ -100,6 +102,7 @@ export const buildSubtitleMergeArgs = (options: {
     '-c:v', 'libx264', '-preset', 'fast', '-crf', '23',
     '-c:a', 'aac',
     ...(audioMix ? ['-shortest'] : []),
+    ...(audioMix && duration && duration > 0 ? ['-t', String(duration)] : []),
     outputName,
   ];
 };
@@ -134,6 +137,7 @@ export async function mergeShotsToSingleMp4(
   options?: MergeOptions
 ): Promise<void> {
   const completed = shots.filter(s => s.interval?.videoUrl);
+  const totalDuration = completed.reduce((sum, s) => sum + (Number(s.interval?.duration) || 0), 0);
   if (completed.length === 0) {
     throw new Error('没有可合并的视频片段');
   }
@@ -222,6 +226,7 @@ export async function mergeShotsToSingleMp4(
       outputName: 'output.mp4',
       overlays,
       audioMix,
+      duration: totalDuration,
     });
     const exitCode = await ffmpeg.exec(args);
     progressHandler = null;
@@ -267,6 +272,7 @@ export async function mergeShotsToSingleMp4(
       listFile: 'concat_list.txt',
       outputName: 'output.mp4',
       audioMix,
+      duration: totalDuration,
     }));
     if (exitCode !== 0) {
       throw new Error(
@@ -359,8 +365,9 @@ export const buildReencodeMergeArgs = (options: {
   listFile: string;
   outputName: string;
   audioMix?: AudioMixPlan;
+  duration?: number;
 }): string[] => {
-  const { listFile, outputName, audioMix } = options;
+  const { listFile, outputName, audioMix, duration } = options;
   return [
     '-y',
     '-f', 'concat', '-safe', '0',
@@ -372,6 +379,7 @@ export const buildReencodeMergeArgs = (options: {
     '-c:v', 'libx264', '-preset', 'fast', '-crf', '23',
     '-c:a', 'aac',
     ...(audioMix ? ['-shortest'] : []),
+    ...(audioMix && duration && duration > 0 ? ['-t', String(duration)] : []),
     outputName,
   ];
 };

@@ -47,10 +47,11 @@ describe('timed narration',()=>{
   expect(plan!.filter).toContain('atrim=duration=4');
   expect(plan!.filter).toContain('apad');
  });
- it('prevents an indefinitely looped BGM from extending subtitle export',()=>{
+ it('caps an indefinitely looped BGM at the real export duration',()=>{
   const mix=buildAudioMixPlan({narrationPaths:[],bgmPath:'music.mp3'});
-  const args=buildSubtitleMergeArgs({listFile:'list.txt',outputName:'out.mp4',overlays:[{file:'s.png',startSeconds:0,endSeconds:2}],audioMix:mix!});
+  const args=buildSubtitleMergeArgs({listFile:'list.txt',outputName:'out.mp4',overlays:[{file:'s.png',startSeconds:0,endSeconds:2}],audioMix:mix!,duration:2.043});
   expect(args).toContain('-shortest');
+  expect(args.slice(-3,-1)).toEqual(['-t','2.043']);
  });
  it('rejects mismatched or invalid narration timing',()=>{
   expect(()=>buildAudioMixPlan({narrationPaths:['a'],narrationTimings:[]})).toThrow();
