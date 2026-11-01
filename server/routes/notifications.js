@@ -1,11 +1,12 @@
 // 站内通知路由：列表（含未读数）、单条已读、全部已读。全部要求登录会话。
 import { Router } from 'express';
 import { pool } from '../db.js';
-import { requireUser, wrap } from '../auth/middleware.js';
+import { requireUser, csrfProtection, wrap } from '../auth/middleware.js';
 
 export const notificationsRouter = Router();
 
 notificationsRouter.use(wrap(requireUser));
+notificationsRouter.use(wrap(csrfProtection));
 
 notificationsRouter.get(
   '/',

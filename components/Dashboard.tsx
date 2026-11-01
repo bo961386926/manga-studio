@@ -6,7 +6,7 @@ import AnnouncementBanner from './AnnouncementBanner';
 import NotificationBell from './NotificationBell';
 import BillingModal from './BillingModal';
 import { ProjectState, AssetLibraryItem, Character, Scene } from '../types';
-import { getAllProjectsMetadata, createNewProjectState, deleteProjectFromDB, getAllAssetLibraryItems, deleteAssetFromLibrary, loadProjectFromDB, saveProjectToDB } from '../services/storageService';
+import { getAllProjectsMetadata, createNewProjectState, deleteProjectFromDB, getAllAssetLibraryItems, deleteAssetFromLibrary, loadProjectFromDB, saveProjectToDB, apiFetch } from '../services/storageService';
 import { applyLibraryItemToProject } from '../services/assetLibraryService';
 import { createAndOpenProject } from '../services/projectNavigation';
 import { useAlert } from './GlobalAlert';
@@ -134,16 +134,12 @@ const Dashboard: React.FC<Props> = ({ onOpenProject, onShowOnboarding, onShowMod
 
   const handleCheckIn = async () => {
     try {
-      const res = await fetch('/api/credits/checkin', { method: 'POST' });
-      const d = await res.json().catch(() => ({}));
-      if (res.ok) {
-        showAlert(`签到成功！连签 ${d.streak} 天，+${d.creditsAwarded} 积分`, { type: 'success' });
-        refreshCredits();
-      } else {
-        showAlert(d.error || '签到失败', { type: d.code === 'ALREADY_CHECKED_IN' ? 'info' : 'error' });
-      }
-    } catch {
-      showAlert('签到失败，请稍后重试', { type: 'error' });
+      const d = await apiFetch('/credits/checkin', { method: 'POST' });
+      showAlert(`签到成功！连签 ${d.streak} 天，+${d.creditsAwarded} 积分`, { type: 'success' });
+      refreshCredits();
+    } catch (error) {
+      const e = error as Error & { code?: string };
+      showAlert(e.message || '签到失败，请稍后重试', { type: e.code === 'ALREADY_CHECKED_IN' ? 'info' : 'error' });
     }
   };
 
@@ -151,20 +147,14 @@ const Dashboard: React.FC<Props> = ({ onOpenProject, onShowOnboarding, onShowMod
     const code = window.prompt('输入兑换码');
     if (!code) return;
     try {
-      const res = await fetch('/api/credits/redeem', {
+      const d = await apiFetch('/credits/redeem', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ code }),
       });
-      const d = await res.json().catch(() => ({}));
-      if (res.ok) {
-        showAlert(`兑换成功！+${d.credits} 积分`, { type: 'success' });
-        refreshCredits();
-      } else {
-        showAlert(d.error || '兑换失败', { type: 'error' });
-      }
-    } catch {
-      showAlert('兑换失败，请稍后重试', { type: 'error' });
+      showAlert(`兑换成功！+${d.credits} 积分`, { type: 'success' });
+      refreshCredits();
+    } catch (error) {
+      showAlert(error instanceof Error ? error.message : '兑换失败，请稍后重试', { type: 'error' });
     }
   };
 

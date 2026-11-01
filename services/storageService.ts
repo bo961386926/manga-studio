@@ -87,6 +87,8 @@ export const apiFetch = async (path: string, options?: RequestInit): Promise<any
     err.status = res.status;
     if (typeof body.error === 'object') {
       err.code = body.error.code;
+    } else if (typeof body.code === 'string') {
+      err.code = body.code;
     }
     throw err;
   }

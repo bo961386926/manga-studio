@@ -23,6 +23,9 @@ export const adminRouter = Router();
 // Every admin route requires an authenticated session first; requireAdmin
 // then enforces the admin role.
 adminRouter.use(wrap(requireUser));
+// SEC-05：登录态的状态变更路由统一挂 CSRF（安全方法自动 no-op，
+// 部分路由上已内联的同款中间件保持不变，语义为重复校验同一令牌）
+adminRouter.use(wrap(csrfProtection));
 
 const auditAdmin = (req, { eventType, result, targetUserId = null, metadata = {} }) =>
   recordAudit({

@@ -138,21 +138,33 @@ test('redeem codes: hash-only storage, per-user batch limit, reuse rejected', as
     json: { email: 'rc1@example.com', password: 'Activities123' },
   });
   const uCookie = (resB.headers.get('set-cookie') || '').split(';')[0];
+  const uCsrf = (await resB.json()).csrfToken;
+  const uHeaders = { 'x-csrf-token': uCsrf };
+
+  // 登录态缺少 CSRF → 403
+  const noCsrf = await request('/api/credits/redeem', {
+    method: 'POST',
+    json: { code: codes[0].toLowerCase() },
+    cookie: uCookie,
+  });
+  assert.equal(noCsrf.status, 403);
+
   const redeemed = await request('/api/credits/redeem', {
     method: 'POST',
     json: { code: codes[0].toLowerCase() },
     cookie: uCookie,
+    headers: uHeaders,
   });
   assert.equal(redeemed.status, 200);
   assert.equal((await redeemed.json()).credits, 50);
   assert.equal(await balanceOf(uid), before + 50);
 
   // 同码重用 → 409；同批第二个码（每人限 1）→ 409；未知码 → 404
-  const reuse = await request('/api/credits/redeem', { method: 'POST', json: { code: codes[0] }, cookie: uCookie });
+  const reuse = await request('/api/credits/redeem', { method: 'POST', json: { code: codes[0] }, cookie: uCookie, headers: uHeaders });
   assert.equal(reuse.status, 409);
-  const limit = await request('/api/credits/redeem', { method: 'POST', json: { code: codes[1] }, cookie: uCookie });
+  const limit = await request('/api/credits/redeem', { method: 'POST', json: { code: codes[1] }, cookie: uCookie, headers: uHeaders });
   assert.equal(limit.status, 409);
-  const unknown = await request('/api/credits/redeem', { method: 'POST', json: { code: 'MSXXXXXXXXXX' }, cookie: uCookie });
+  const unknown = await request('/api/credits/redeem', { method: 'POST', json: { code: 'MSXXXXXXXXXX' }, cookie: uCookie, headers: uHeaders });
   assert.equal(unknown.status, 404);
 });
 

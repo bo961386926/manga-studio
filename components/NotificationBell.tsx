@@ -1,6 +1,7 @@
 // 站内通知铃铛：未读徽标 + 下拉通知面板（单条已读 / 全部已读）。
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Bell, CheckCheck } from 'lucide-react';
+import { apiFetch } from '../services/storageService';
 
 interface NotificationItem {
   id: string;
@@ -34,12 +35,11 @@ export default function NotificationBell() {
   const load = useCallback(async () => {
     setLoading(true);
     try {
-      const res = await fetch('/api/notifications');
-      if (res.ok) {
-        const d = await res.json();
-        setItems(d.notifications || []);
-        setUnread(d.unread || 0);
-      }
+      const d = await apiFetch('/notifications');
+      setItems(d.notifications || []);
+      setUnread(d.unread || 0);
+    } catch {
+      // keep the last known list; the next poll retries
     } finally {
       setLoading(false);
     }
@@ -61,12 +61,12 @@ export default function NotificationBell() {
   }, [open]);
 
   const markRead = async (id: string) => {
-    await fetch(`/api/notifications/${id}/read`, { method: 'POST' }).catch(() => undefined);
+    await apiFetch(`/notifications/${id}/read`, { method: 'POST' }).catch(() => undefined);
     load();
   };
 
   const markAll = async () => {
-    await fetch('/api/notifications/read-all', { method: 'POST' }).catch(() => undefined);
+    await apiFetch('/notifications/read-all', { method: 'POST' }).catch(() => undefined);
     load();
   };
 

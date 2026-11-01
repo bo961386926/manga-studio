@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { getConfig, removeConfig, setConfig } from '../services/storageService';
+import { apiFetch, getConfig, removeConfig, setConfig } from '../services/storageService';
 
 const jsonResponse = (value: unknown, status = 200) => new Response(JSON.stringify(value), {
   status,
@@ -32,5 +32,15 @@ describe('model config uses authenticated user settings', () => {
     await removeConfig('manga_studio_model_registry');
     expect(fetch).toHaveBeenCalledWith('/api/user/settings/manga_studio_model_registry', expect.objectContaining({ method: 'DELETE' }));
     expect(vi.mocked(fetch).mock.calls.map(([url]) => url)).not.toContain('/api/config/manga_studio_model_registry');
+  });
+
+  it('keeps the server error code for actionable UI messages', async () => {
+    vi.mocked(fetch).mockResolvedValueOnce(jsonResponse({ error: '今天已经签到过了', code: 'ALREADY_CHECKED_IN' }, 409));
+
+    await expect(apiFetch('/credits/checkin', { method: 'POST' })).rejects.toMatchObject({
+      message: '今天已经签到过了',
+      code: 'ALREADY_CHECKED_IN',
+      status: 409,
+    });
   });
 });

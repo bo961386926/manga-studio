@@ -19,6 +19,7 @@ let baseUrl;
 let adminCsrf;
 let adminCookie;
 let userCookie;
+let userCsrf;
 
 test.before(async () => {
   await ensureMigrated();
@@ -47,6 +48,7 @@ test.before(async () => {
   });
   const user = await login('u@example.com', 'UserPass123');
   userCookie = user.cookie;
+  userCsrf = user.csrf;
 });
 
 test.after(async () => {
@@ -129,12 +131,20 @@ test('notifications list, mark read and read-all', async () => {
   const mark = await request(`/api/notifications/${body.notifications[0].id}/read`, {
     method: 'POST',
     cookie: userCookie,
+    headers: { 'x-csrf-token': userCsrf },
   });
   assert.equal(mark.status, 200);
   const after = await request('/api/notifications', { cookie: userCookie });
   assert.equal((await after.json()).unread, 1);
 
-  const all = await request('/api/notifications/read-all', { method: 'POST', cookie: userCookie });
+  const noCsrf = await request('/api/notifications/read-all', { method: 'POST', cookie: userCookie });
+  assert.equal(noCsrf.status, 403);
+
+  const all = await request('/api/notifications/read-all', {
+    method: 'POST',
+    cookie: userCookie,
+    headers: { 'x-csrf-token': userCsrf },
+  });
   assert.equal(all.status, 200);
   const final = await request('/api/notifications', { cookie: userCookie });
   assert.equal((await final.json()).unread, 0);

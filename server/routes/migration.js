@@ -9,6 +9,7 @@ import {
   adminLimiter,
   hashIp,
   wrap,
+  csrfProtection,
 } from '../auth/middleware.js';
 import { openEnvelope } from '../migration/envelope.js';
 import { importModelConfig } from '../migration/legacy-config.js';
@@ -17,6 +18,8 @@ import { recordAudit } from '../auth/audit.js';
 export const migrationRouter = Router();
 
 migrationRouter.use(wrap(requireUser));
+// SEC-05：登录态的状态变更路由统一挂 CSRF（安全方法自动 no-op）
+migrationRouter.use(wrap(csrfProtection));
 
 // Import a v1 envelope produced by the old Electron release. The export id is
 // bound once to (deployment, importing admin) so replay is rejected.

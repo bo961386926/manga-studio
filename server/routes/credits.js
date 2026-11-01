@@ -1,7 +1,7 @@
 // 积分余额与最近流水。
 import { Router } from 'express';
 import { pool } from '../db.js';
-import { requireUser, wrap } from '../auth/middleware.js';
+import { requireUser, csrfProtection, wrap } from '../auth/middleware.js';
 import { PolicyError } from '../model-gateway/policy.js';
 import { getJobCost } from '../repositories/shot-cost.js';
 import { getBalance, creditCost } from '../credits.js';
@@ -11,6 +11,8 @@ import { trackEvent } from '../analytics.js';
 export const creditsRouter = Router();
 
 creditsRouter.use(wrap(requireUser));
+// SEC-05：登录态的状态变更路由统一挂 CSRF（安全方法自动 no-op）
+creditsRouter.use(wrap(csrfProtection));
 
 creditsRouter.post(
   '/checkin',
