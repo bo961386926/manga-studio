@@ -243,3 +243,15 @@ test('cancellation cannot refund a job that completed while cancellation waited'
  const final=await findJob({userId,isAdmin:false,jobId:created.jobId});assert.equal(final.status,'succeeded');
  const {rows}=await pool.query('SELECT delta FROM credit_ledger WHERE user_id=$1 AND idempotency_key=$2',[userId,`refund:${final.invocation_id}`]);assert.equal(rows.length,0);
 });
+
+test('local expiry does not imply upstream failure or refund while provider is still running', async () => {
+ const created=await createAsyncJob({userId,isAdmin:false,model,provider,idempotencyKey:`expired-waiting-${crypto.randomUUID()}`,payload:{prompt:'p'},deps:{fetchUpstream:async()=>({taskId:'task'})}});
+ await pool.query("UPDATE model_jobs SET expires_at=NOW()-interval '1 minute' WHERE id=$1",[created.jobId]);
+ const snapshot=await findJob({userId,isAdmin:false,jobId:created.jobId});
+ let polls=0;
+ const result=await pollJob({userId,isAdmin:false,job:snapshot,deps:{fetchJobStatus:async()=>{polls++;return {state:'waiting'}}}});
+ assert.equal(polls,1);
+ assert.equal(result.status,'polling');
+ const {rows}=await pool.query('SELECT id FROM credit_ledger WHERE user_id=$1 AND idempotency_key=$2',[userId,`refund:${snapshot.invocation_id}`]);
+ assert.equal(rows.length,0);
+});

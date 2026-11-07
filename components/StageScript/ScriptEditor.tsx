@@ -99,7 +99,7 @@ const ScriptEditor: React.FC<Props> = ({
         <span>{stats.lines} 行</span>
         <div className="flex items-center gap-1.5">
           <div className="w-1.5 h-1.5 rounded-full bg-cyan-300/40"></div>
-          {lastModified ? '已自动保存' : '准备就绪'}
+          自动保存已启用
         </div>
       </div>
     </div>

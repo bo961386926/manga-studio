@@ -1,7 +1,7 @@
 import {describe,it,expect,vi} from 'vitest';
-import {prepareProjectExit,loadFullProject,createAndOpenProject} from '../services/projectNavigation';
+import {prepareProjectExit,loadFullProject,createAndOpenProject,loadStartupProject} from '../services/projectNavigation';
 import type {ProjectState} from '../types';
-const base={id:'p',shots:[],scriptData:null,isParsingScript:false} as ProjectState;
+const base={id:'p',shots:[],scriptData:null,isParsingScript:false} as unknown as ProjectState;
 describe('safe project navigation',()=>{
  it('does not save a stale exit snapshot after the project changed',async()=>{
   const newer={...base,title:'newer'};const save=vi.fn();
@@ -34,5 +34,20 @@ describe('safe project navigation',()=>{
   const open=vi.fn();
   await expect(createAndOpenProject(base,async()=>{throw new Error('offline')},open)).rejects.toThrow('offline');
   expect(open).not.toHaveBeenCalled();
+ });
+});
+
+describe('startup project safety',()=>{
+ it('opens an existing unfinished project without saving or replacing it',async()=>{
+  const draft={...base,title:'我的草稿',rawScript:'独特的故事内容'};
+  const save=vi.fn();
+  const result=await loadStartupProject([{id:'p'}],async()=>draft,save,()=>({...base,id:'demo'}));
+  expect(result).toEqual({...draft,stage:'canvas'});
+  expect(save).not.toHaveBeenCalled();
+ });
+ it('creates a demo only when no project exists',async()=>{
+  const demo={...base,id:'demo'};const save=vi.fn();
+  expect(await loadStartupProject([],async()=>base,save,()=>demo)).toBe(demo);
+  expect(save).toHaveBeenCalledWith(demo);
  });
 });

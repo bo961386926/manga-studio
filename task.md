@@ -1,0 +1,27 @@
+# MangaStudio V2 全面升级与归档验收清单 (2026-11-07)
+
+- [x] 任务准备与服务启动
+  - [x] 检查 PostgreSQL 数据库与端口占用状态
+  - [x] 启动后端服务与网关预设校验 (localhost:3001)
+  - [x] 启动前端开发服务器 (localhost:3000)
+- [x] 第一批（P0 阻断与回归修复）与第二批（P1 V2 核心能力闭环）
+  - [x] 导演美学 Skills 引擎修复与全链路 AI 注入 (`agentPlan` / `agentBreakdown` / `agentRevision` / `StageAssets`)
+  - [x] 主定妆 (`primaryVariationId`) 在关键帧/视频生成与版本快照中的优先解析
+  - [x] 画布工作台 (`ProjectCanvas`) 抓手拖拽平移、双击跳转精修台、列表视图补齐 `Scenes` 分组
+  - [x] 右侧 `CanvasAgent` 计划编辑/阻塞项/范围、拆解候选明细、修订字段级 Diff、模型网关快捷弹窗与局部/全片切换
+  - [x] 检查器 (`WorkspaceInspector`) 导入/导出系列设定包、角色专属道具与音色设定在线编辑、多轨时间线字幕开关与镜头调序
+  - [x] 导出台 (`StageExport`) 联动字幕/BGM音量/角色音色，侧边栏补齐「提示词与资产字典」入口，项目切换接入防丢守护
+  - [x] 模型网关新增 Google Gemini 官方一键预设 (`gemini-2.5-flash` / `gemini-2.5-pro` / `imagen-3.0-generate-002`)
+- [x] 系统自动化健康与回归测试
+  - [x] 前端测试全量回归 (`npm test -- --run`：47 个测试文件 / 355 项用例全部通过)
+  - [x] 后端预设与网关测试 (`node --test server/test/provider-presets.test.js`：14 项全部通过)
+  - [x] TypeScript 类型检查 (`npx tsc --noEmit`：0 错误)
+  - [x] 生产打包构建验证 (`npm run build`)
+- [x] 核心功能与工作流自检 (Chrome DevTools MCP 真实浏览器模拟操作)
+  - [x] 示范大片《青蛇·断桥夜雨》加载、清爽白色 / 柔和暗色双主题切换
+  - [x] 创作工作台 (画布 / 宫格 / 列表切换、场景列表展示、双击节点直达镜头工作台)
+  - [x] 导演美学 Skills 库 (20 位导演浏览、「已挂载」高亮、矛盾预检、挂载应用)
+  - [x] 连续性规则、角色道具/音色试听、多轨时间线编排与提示词上下文编译验证
+  - [x] 制片导出与混音交付检查、网关防御加固（0 控制台报错）
+- [x] 验收交付报告归档与 Git 仓库提交
+  - [x] 更新详细验收测试报告与任务归档 (`docs/V2项目自检与调试验收报告-2026-11-01.md`)

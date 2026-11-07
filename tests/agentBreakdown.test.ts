@@ -2,7 +2,7 @@ import {describe,it,expect} from 'vitest';
 import {parseBreakdown,createBreakdownProposal,applyBreakdown, canStoreBreakdown} from '../services/agentBreakdown';
 import {createPlanSnapshot} from '../services/agentPlan';
 import type {AgentPlan, ProjectState} from '../types';
-const project={id:'p',title:'故事',rawScript:'主角在山谷',language:'中文',visualStyle:'动画',targetDuration:'60秒',shots:[],scriptData:null} as ProjectState;
+const project={id:'p',title:'故事',rawScript:'主角在山谷',language:'中文',visualStyle:'动画',targetDuration:'60秒',shots:[],scriptData:null} as unknown as ProjectState;
 const valid={title:'故事',genre:'奇幻',logline:'主角回家',characters:[{name:'小明',personality:'勇敢'}],scenes:[{location:'山谷',time:'晨',atmosphere:'安静'}],shots:[{sceneIndex:0,characterIndexes:[0],actionSummary:'走入山谷',cameraMovement:'推进',dialogue:'到了'}]};
 describe('reviewable breakdown',()=>{
  it('rejects an asynchronously returned breakdown if the approved plan changed',()=>{

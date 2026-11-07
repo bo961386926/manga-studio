@@ -156,6 +156,28 @@ describe('getRefImagesForShot', () => {
     expect(result).toEqual(['scene.png']);
   });
 
+  it('角色未在单镜指定变体但设置了 primaryVariationId 时，应优先使用主造型变体参考图', () => {
+    const variation: CharacterVariation = {
+      id: 'var-primary',
+      name: 'default-armor',
+      visualPrompt: 'armor look',
+      referenceImage: 'primary-var.png',
+    };
+    const char = buildCharacter({
+      referenceImage: 'char-base.png',
+      primaryVariationId: 'var-primary',
+      variations: [variation],
+    });
+    const shot = buildShot({
+      characters: ['char-1'],
+    });
+    const scriptData = buildScriptData([], [char]);
+
+    const result = getRefImagesForShot(shot, scriptData);
+
+    expect(result).toEqual(['primary-var.png']);
+  });
+
   it('多个角色时按数组顺序收集参考图', () => {
     const charA = buildCharacter({ id: 'a', referenceImage: 'a.png' });
     const charB = buildCharacter({ id: 'b', referenceImage: 'b.png' });

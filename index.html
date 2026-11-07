@@ -1,7 +1,7 @@
 <!DOCTYPE html>
-<html lang="zh-CN">
+<html lang="zh-CN" class="dark" data-theme="dark">
   <head>
-    <!-- Author: forsearch | Updated: 2026-04-30 -->
+    <!-- Author: forsearch | Updated: 2026-11-02 -->
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta http-equiv="X-UA-Compatible" content="IE=edge" />
@@ -36,138 +36,11 @@
     <link rel="icon" type="image/svg+xml" href="/logo.svg" />
     <link rel="apple-touch-icon" sizes="180x180" href="/logo.svg" />
     
-    <meta name="theme-color" content="#050505" />
-    <meta name="msapplication-TileColor" content="#050505" />
+    <meta name="theme-color" content="#181b24" />
+    <meta name="msapplication-TileColor" content="#181b24" />
     
-    <script type="application/ld+json">
-    {
-      "@context": "https://schema.org",
-      "@type": "SoftwareApplication",
-      "name": "漫剧工场",
-      "applicationCategory": "MultimediaApplication",
-      "operatingSystem": "Web Browser",
-      "description": "工业级 AI 漫剧与视频生成工作台，专为 AI 漫剧、动态漫画及影视分镜设计的专业生产力工具",
-      "offers": {
-        "@type": "Offer",
-        "price": "0",
-        "priceCurrency": "CNY"
-      },
-      "creator": {
-        "@type": "Organization",
-        "name": "forsearch",
-        "url": "https://coderx.me"
-      },
-      "featureList": [
-        "关键帧驱动生成",
-        "角色一致性保证",
-        "工业化生产流程",
-        "本地数据存储"
-      ],
-      "screenshot": "/logo.svg",
-      "softwareVersion": "1.0.0",
-      "url": "https://coderx.me"
-    }
-    </script>
-    
-    <style>
-      body {
-        background-color: #050505;
-        color: #e5e5e5;
-      }
-      ::-webkit-scrollbar {
-        width: 6px;
-        height: 6px;
-      }
-      ::-webkit-scrollbar-track {
-        background: #0a0a0a; 
-      }
-      ::-webkit-scrollbar-thumb {
-        background: #333; 
-        border-radius: 0px;
-      }
-      ::-webkit-scrollbar-thumb:hover {
-        background: #555; 
-      }
-      
-      .font-mono {
-        font-family: 'JetBrains Mono Variable', 'JetBrains Mono', ui-monospace, monospace;
-      }
-
-      .glass-panel {
-        background: rgba(20, 20, 20, 0.6);
-        backdrop-filter: blur(12px);
-        border: 1px solid rgba(255, 255, 255, 0.08);
-      }
-
-      select {
-        color-scheme: dark;
-      }
-
-      select option {
-        background: #0f172a;
-        color: #e0f2fe;
-      }
-
-      select option:checked {
-        background: #0e7490;
-        color: #ffffff;
-      }
-    </style>
-  <script src="/theme-init.js"></script>
-  <style id="theme-light-css">
-    /* ===== 浅色主题覆盖层(html.light 时生效)===== */
-    html.light body {
-      background-color: #f1f5f9 !important;
-      color: #0f172a !important;
-    }
-    html.light select, html.light input, html.light textarea { color-scheme: light !important; }
-
-    /* 背景:深色底(slate-950 系,含 /90 /75 等半透明) → 浅色 */
-    html.light [class*="bg-slate-950"] { background-color: #f8fafc !important; }
-    html.light [class*="bg-slate-900"] { background-color: #eef2f7 !important; }
-    html.light [class*="bg-zinc-8"], html.light [class*="bg-zinc-7"] { background-color: #e4e4e7 !important; }
-    html.light [class*="bg-[#050505]"] { background-color: #f1f5f9 !important; }
-    html.light [class*="bg-[#0A0A0A]"], html.light [class*="bg-[#0a0a0a]"] { background-color: #ffffff !important; }
-    html.light [class*="bg-black/"] { background-color: rgba(15, 23, 42, 0.25) !important; }
-    html.light [class*="bg-white/5"] { background-color: rgba(15, 23, 42, 0.05) !important; }
-    html.light [class*="bg-white/10"] { background-color: rgba(15, 23, 42, 0.08) !important; }
-    html.light [class*="bg-white/["] { background-color: rgba(15, 23, 42, 0.06) !important; }
-
-    /* 深色径向/线性渐变装饰层 → 浅色渐变 */
-    html.light [class*="radial-gradient"] {
-      background: linear-gradient(180deg, rgba(248, 250, 252, 0.95), rgba(226, 232, 240, 0.98)) !important;
-    }
-
-    /* 文字:白色 → 深色;灰阶 → 加深;青色强调 → 深青 */
-    html.light .text-white { color: #0f172a !important; }
-    html.light .text-slate-100 { color: #1e293b !important; }
-    html.light .text-slate-200 { color: #334155 !important; }
-    html.light .text-slate-300, html.light .text-slate-400, html.light .text-slate-500, html.light .text-slate-600 { color: #475569 !important; }
-    html.light [class*="text-zinc-1"], html.light [class*="text-zinc-2"] { color: #27272a !important; }
-    html.light [class*="text-zinc-3"], html.light [class*="text-zinc-4"], html.light [class*="text-zinc-5"], html.light [class*="text-zinc-6"], html.light [class*="text-zinc-7"], html.light [class*="text-zinc-8"] { color: #3f3f46 !important; }
-    html.light [class*="text-cyan-3"], html.light [class*="text-cyan-2"] { color: #0e7490 !important; }
-    html.light [class*="text-cyan-1"], html.light [class*="text-cyan-100"], html.light [class*="text-cyan-200"] { color: #155e75 !important; }
-    html.light [class*="text-red-4"], html.light [class*="text-red-5"] { color: #dc2626 !important; }
-    html.light [class*="text-emerald-"], html.light [class*="text-green-"] { color: #059669 !important; }
-
-    /* 边框:white 系 → 深灰;cyan 系 → 深青 */
-    html.light [class*="border-white/10"] { border-color: rgba(15, 23, 42, 0.12) !important; }
-    html.light [class*="border-white/15"] { border-color: rgba(15, 23, 42, 0.15) !important; }
-    html.light [class*="border-white/5"] { border-color: rgba(15, 23, 42, 0.08) !important; }
-    html.light [class*="border-cyan-200/"], html.light [class*="border-cyan-300/"] { border-color: rgba(14, 116, 144, 0.35) !important; }
-
-    /* 青色半透明底(图标底/激活态) → 深青淡底;纯 cyan-300 主按钮保持醒目 */
-    html.light [class*="bg-cyan-300/"], html.light [class*="bg-cyan-200/"] { background-color: rgba(8, 145, 178, 0.15) !important; }
-
-    /* 阴影淡化 */
-    html.light [class*="shadow-cyan-950"] { box-shadow: 0 20px 40px -12px rgba(51, 65, 85, 0.15) !important; }
-    html.light [class*="shadow-cyan-500"] { box-shadow: 0 10px 25px -5px rgba(8, 145, 178, 0.2) !important; }
-
-    /* 滚动条适配浅色 */
-    html.light ::-webkit-scrollbar-track { background: #e2e8f0 !important; }
-    html.light ::-webkit-scrollbar-thumb { background: #94a3b8 !important; }
-  </style>
-</head>
+    <script src="/theme-init.js"></script>
+  </head>
   <body>
     <div id="root"></div>
     <script type="module" src="/index.tsx"></script>

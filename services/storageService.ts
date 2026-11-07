@@ -4,6 +4,9 @@ import { DEFAULT_CHAT_MODEL } from '../types/model';
 
 const API_BASE = '/api';
 const LOCAL_STORAGE_CONFIG_PREFIX = 'manga_studio_config:';
+// Legacy model settings can contain credentials. Never use the unscoped
+// browser cache for these keys; leave old entries intact for explicit migration.
+const SENSITIVE_CONFIG_KEYS = new Set(['manga_studio_model_registry', 'antsk_api_key', 'manga_studio_model_config']);
 
 const getLocalStorageConfig = (key: string): string | null => {
   if (typeof window === 'undefined') return null;
@@ -126,7 +129,8 @@ export const loadProjectFromDB = async (id: string): Promise<ProjectState> => {
 };
 
 export const getAllProjectsMetadata = async (): Promise<ProjectState[]> => {
-  return apiFetch('/projects');
+  const list = await apiFetch('/projects');
+  return Array.isArray(list) ? list : [];
 };
 
 export const deleteProjectFromDB = async (id: string): Promise<void> => {
@@ -143,7 +147,8 @@ export const saveAssetToLibrary = async (item: AssetLibraryItem): Promise<void> 
 };
 
 export const getAllAssetLibraryItems = async (): Promise<AssetLibraryItem[]> => {
-  return apiFetch('/assets');
+  const items = await apiFetch('/assets');
+  return Array.isArray(items) ? items : [];
 };
 
 export const deleteAssetFromLibrary = async (id: string): Promise<void> => {
@@ -187,11 +192,15 @@ export const getConfig = async (key: string): Promise<string | null> => {
     const value = await apiFetch(`/user/settings/${encodeURIComponent(key)}`);
     // value is already the JSON value from API; if it was stored as string, return as-is
     const normalized = typeof value === 'string' ? value : JSON.stringify(value);
-    if (normalized !== null) {
+    if (normalized !== null && !SENSITIVE_CONFIG_KEYS.has(key)) {
       setLocalStorageConfig(key, normalized);
     }
     return normalized;
-  } catch {
+  } catch (error) {
+    if (SENSITIVE_CONFIG_KEYS.has(key)) {
+      if ((error as { status?: number }).status === 404) return null;
+      throw error;
+    }
     return getLocalStorageConfig(key);
   }
 };
@@ -205,14 +214,15 @@ export const setConfig = async (key: string, value: string): Promise<void> => {
   }
 
   const serializedValue = typeof parsed === 'string' ? parsed : JSON.stringify(parsed);
-  setLocalStorageConfig(key, serializedValue);
+  if (!SENSITIVE_CONFIG_KEYS.has(key)) setLocalStorageConfig(key, serializedValue);
 
   try {
     await apiFetch(`/user/settings/${encodeURIComponent(key)}`, {
       method: 'PUT',
       body: JSON.stringify({ value: parsed }),
     });
-  } catch {
+  } catch (error) {
+    if (SENSITIVE_CONFIG_KEYS.has(key)) throw error;
     // ignore API failure; localStorage fallback already saved
   }
 };

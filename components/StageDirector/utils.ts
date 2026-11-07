@@ -26,7 +26,7 @@ export const getRefImagesForShot = (shot: Shot, scriptData: ProjectState['script
       const char = scriptData.characters.find(c => String(c.id) === String(charId));
       if (!char) return;
 
-      const varId = shot.characterVariations?.[charId];
+      const varId = shot.characterVariations?.[charId] || char.primaryVariationId;
       if (varId) {
         const variation = char.variations?.find(v => v.id === varId);
         if (variation?.referenceImage) {

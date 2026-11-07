@@ -252,3 +252,27 @@ test('video refund uses the original debit even when the configured price change
   assert.equal(await balance(),before);
  } finally { await removeSystemSetting('credit_price'); }
 });
+
+test('HTTP cancellation refuses unconfirmed upstream cancellation without changing job or balance', async () => {
+ const { createSession } = await import('../auth/session.js');
+ const session = await createSession(pool, {userId, ipHash: null, userAgentSummary: 'test'});
+ const accepted = await createAsyncJob({userId,isAdmin:false,model:videoModel(),provider:videoModel().provider,idempotencyKey:`cancel-http-${crypto.randomUUID()}`,payload:{prompt:'p',aspectRatio:'16:9',duration:8},deps:{fetchUpstream:async()=>({taskId:'test'})}});
+ const before = await balance();
+ const res = await request(`/api/model-invocations/jobs/${accepted.jobId}/cancel`, {method:'POST',cookie:`ms_session=${session.token}`,headers:{origin:'http://localhost:5173','x-csrf-token':session.csrf}});
+ assert.equal(res.status,409);
+ assert.equal((await res.json()).error.code,'CANCEL_UNSUPPORTED');
+ assert.equal((await findJob({userId,isAdmin:false,jobId:accepted.jobId})).status,'queued');
+ assert.equal(await balance(),before);
+});
+
+test('uncertain submission cancellation advises upstream verification instead of promising polling', async () => {
+ const { createSession } = await import('../auth/session.js');
+ const session = await createSession(pool, {userId, ipHash: null, userAgentSummary: 'test'});
+ const accepted = await createAsyncJob({userId,isAdmin:false,model:videoModel(),provider:videoModel().provider,idempotencyKey:`uncertain-http-${crypto.randomUUID()}`,payload:{prompt:'p',aspectRatio:'16:9',duration:8},deps:{fetchUpstream:async()=>{throw new Error('connection lost')}}});
+ const res = await request(`/api/model-invocations/jobs/${accepted.jobId}/cancel`, {method:'POST',cookie:`ms_session=${session.token}`,headers:{origin:'http://localhost:5173','x-csrf-token':session.csrf}});
+ assert.equal(res.status,409);
+ const body=await res.json();
+ assert.match(body.error.message,/核查/);
+ assert.doesNotMatch(body.error.message,/将继续查询/);
+ assert.equal((await findJob({userId,isAdmin:false,jobId:accepted.jobId})).status,'submission_uncertain');
+});

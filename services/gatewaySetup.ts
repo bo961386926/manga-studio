@@ -118,7 +118,7 @@ export const buildModelPayload = (
   providerId: string,
   model: PresetModel
 ) => {
-  const spec = preset.capabilities?.[model.capability];
+  const spec = (preset.capabilities as Record<string, { protocolPreset: string; endpointPath: string; baseUrlOverride?: string }> | undefined)?.[model.capability];
   if (!spec) {
     throw new Error(`「${preset.name}」不支持${capabilityLabels[model.capability]}模型`);
   }

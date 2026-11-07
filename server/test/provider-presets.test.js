@@ -61,7 +61,7 @@ test('流程覆盖度按「文生图 + 图生图 + 图生视频」判定，纯�
     assert.equal(coverage[key], 'chat-only', `${key} 只能做文字阶段`);
   }
   // 有画面能力但不完整（缺图生图或视频）
-  for (const key of ['dashscope', 'minimax', 'siliconflow', 'zhipu', 'qianfan']) {
+  for (const key of ['dashscope', 'minimax', 'siliconflow', 'gemini', 'zhipu', 'qianfan']) {
     assert.equal(coverage[key], 'partial', `${key} 为部分环节`);
   }
 });

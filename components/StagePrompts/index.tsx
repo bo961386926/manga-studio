@@ -144,7 +144,7 @@ const StagePrompts: React.FC<Props> = ({ project, updateProject }) => {
           {project.shots.length > 0 && (
             <KeyframeSection
               shots={filteredShots}
-              scriptData={project.scriptData}
+              scriptData={project.scriptData ?? undefined}
               isExpanded={expandedSections.has('shots')}
               onToggle={() => toggleSection('shots')}
               editingPrompt={editingPrompt}

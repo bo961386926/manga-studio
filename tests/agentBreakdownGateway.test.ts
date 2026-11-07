@@ -2,7 +2,7 @@ import {describe,it,expect,vi} from 'vitest';
 vi.mock('../services/gatewayModels',()=>({getPreferredGatewayModel:vi.fn()}));
 vi.mock('../services/modelGatewayClient',()=>({invokeChat:vi.fn(),makeIdempotencyKey:vi.fn((x:string)=>x+Math.random())}));
 import {getPreferredGatewayModel} from '../services/gatewayModels';import {invokeChat} from '../services/modelGatewayClient';import {requestBreakdown} from '../services/agentBreakdown';import {createPlanSnapshot} from '../services/agentPlan';import type {ProjectState} from '../types';
-const p={id:'p',title:'故事',rawScript:'内容',shots:[],scriptData:null} as ProjectState;
+const p={id:'p',title:'故事',rawScript:'内容',shots:[],scriptData:null} as unknown as ProjectState;
 describe('agent breakdown gateway',()=>{
  it('uses the confirmed plan as context and rejects an unconfirmed plan',async()=>{
   vi.clearAllMocks();

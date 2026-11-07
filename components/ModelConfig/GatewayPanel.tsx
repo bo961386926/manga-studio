@@ -229,16 +229,20 @@ export default function GatewayPanel() {
     try {
       const created: string[] = [];
       for (const m of picked) {
+        const capabilitySpec = (selected.capabilities as Record<string, { protocolPreset: string; endpointPath: string; baseUrlOverride?: string }>)[m.capability];
+        if (!capabilitySpec) {
+          throw new Error(`「${selected.name}」不支持${capabilityLabels[m.capability]}模型`);
+        }
         const { id } = await createModel({
           providerId,
           name: m.name || m.apiModel,
           apiModel: m.apiModel,
           capability: m.capability,
           adapterKind: 'gateway',
-          protocolPreset: selected.capabilities[m.capability]!.protocolPreset,
-          endpointPath: selected.capabilities[m.capability]!.endpointPath,
-          ...(selected.capabilities[m.capability]!.baseUrlOverride
-            ? { baseUrlOverride: selected.capabilities[m.capability]!.baseUrlOverride }
+          protocolPreset: capabilitySpec.protocolPreset,
+          endpointPath: capabilitySpec.endpointPath,
+          ...(capabilitySpec.baseUrlOverride
+            ? { baseUrlOverride: capabilitySpec.baseUrlOverride }
             : {}),
         } as any);
         registerGateway(m, id);

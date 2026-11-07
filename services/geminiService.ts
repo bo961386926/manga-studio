@@ -1063,12 +1063,13 @@ export const generateImage = async (
   prompt: string, 
   referenceImages: string[] = [],
   aspectRatio: AspectRatio = '16:9',
-  isVariation: boolean = false
+  isVariation: boolean = false,
+  modelId?: string
 ): Promise<string> => {
   const startTime = Date.now();
 
-  // 从 modelRegistry 获取当前激活的图片模型
-  const activeImageModel = getActiveModel('image');
+  // 从 modelRegistry 获取指定或当前激活的图片模型
+  const activeImageModel = resolveModel('image', modelId) || getActiveModel('image');
   const imageModelId = activeImageModel?.apiModel || activeImageModel?.id || 'wanx-v1';
   // 服务端网关优先：命中网关模型时不再要求浏览器端 API Key
   const gatewayImageModel = await resolveGatewayModel('image', imageModelId);

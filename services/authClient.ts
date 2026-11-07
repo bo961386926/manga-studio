@@ -120,13 +120,14 @@ export const register = async (
   }
 };
 
-export const requestPasswordReset = async (email: string): Promise<void> => {
+export const requestPasswordReset = async (email: string): Promise<{ devResetUrl?: string }> => {
   const res = await fetch('/api/auth/request-password-reset', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ email }),
   });
   if (!res.ok) throw new Error('请求失败，请稍后重试');
+  return (await res.json().catch(() => ({}))) as { devResetUrl?: string };
 };
 
 export const verifyEmail = async (token: string): Promise<void> => {

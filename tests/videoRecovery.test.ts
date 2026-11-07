@@ -8,10 +8,10 @@ describe('video job recovery',()=>{
   const project={id:'p',title:'edited',shots:[{id:'shot',interval:active},{id:'other'}]} as any;
   const next=applyRecoveredVideoState(project,'shot',active,'job',{status:'succeeded',resultAssetId:'asset-1'});
   expect(next.title).toBe('edited');
-  expect(next.shots[0].interval.status).toBe('completed');
+  expect(next.shots[0]!.interval!.status).toBe('completed');
   expect(next.shots[1]).toBe(project.shots[1]);
   expect(applyRecoveredVideoState(next,'shot',active,'job',{status:'succeeded',resultAssetId:'asset-1'})).toBe(next);
-  expect(applyRecoveredVideoState({...project,shots:[{id:'shot',interval:{...active,submissionKey:'new'}}]},'shot',active,'job',{status:'failed'}).shots[0].interval.status).toBe('generating');
+  expect(applyRecoveredVideoState({...project,shots:[{id:'shot',interval:{...active,submissionKey:'new'}}]},'shot',active,'job',{status:'failed'}).shots[0]!.interval!.status).toBe('generating');
  });
  it('does not mark another unkeyed task failed if this attempt never prepared a submission',()=>{
   const active={...interval,submissionKey:undefined};
@@ -28,6 +28,8 @@ describe('video job recovery',()=>{
   expect(canStartVideoSubmission({...shot,interval:{...shot.interval,videoPrompt:'edited prompt'}},shot)).toBe(false);
   expect(canStartVideoSubmission({...shot,actionSummary:'new action'},shot)).toBe(false);
   expect(canStartVideoSubmission({...shot,cameraMovement:'pan'},shot)).toBe(false);
+  expect(canStartVideoSubmission({...shot,dialogue:'新对白'},shot)).toBe(false);
+  expect(canStartVideoSubmission({...shot,continuity:{constraints:'已停雨'}},shot)).toBe(false);
   expect(canStartVideoSubmission({...shot,interval:undefined},shot)).toBe(false);
   expect(canStartVideoSubmission({...shot,keyframes:[{...start,imageUrl:'changed'}]},shot)).toBe(false);
   expect(canStartVideoSubmission({...shot,interval:{...shot.interval,status:'generating'}},shot)).toBe(false);

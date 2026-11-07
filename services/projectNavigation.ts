@@ -1,4 +1,10 @@
 import type {ProjectState} from '../types';
+export async function loadStartupProject(list: {id:string}[], load:(id:string)=>Promise<ProjectState>, save:(project:ProjectState)=>Promise<unknown>, createDemo:()=>ProjectState):Promise<ProjectState> {
+ if(list.length) return {...await loadFullProject(list[0].id,load),stage:'canvas'};
+ const demo=createDemo();
+ await save(demo);
+ return demo;
+}
 export async function createAndOpenProject<T>(project:T,save:(project:T)=>Promise<unknown>,open:(project:T)=>unknown):Promise<void> {
  await save(project);
  await open(project);

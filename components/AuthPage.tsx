@@ -20,6 +20,7 @@ export default function AuthPage({ onAuthed }: { onAuthed: (u: SessionUser) => v
   const [referralCode, setReferralCode] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [msg, setMsg] = useState('');
+  const [devResetUrl, setDevResetUrl] = useState('');
   const [err, setErr] = useState('');
   const [busy, setBusy] = useState(false);
   const [actionToken, setActionToken] = useState('');
@@ -76,6 +77,7 @@ export default function AuthPage({ onAuthed }: { onAuthed: (u: SessionUser) => v
     setMode(m);
     setErr('');
     setMsg('');
+    setDevResetUrl('');
   };
 
   const submit = async () => {
@@ -109,7 +111,8 @@ export default function AuthPage({ onAuthed }: { onAuthed: (u: SessionUser) => v
         switchMode('login');
         setMsg('密码已重置，请用新密码登录');
       } else {
-        await requestPasswordReset(email.trim());
+        const result = await requestPasswordReset(email.trim());
+        setDevResetUrl(result.devResetUrl || '');
         setMsg('如果该邮箱已注册，重置链接已发送到你的邮箱');
       }
     } catch (e: any) {
@@ -122,7 +125,7 @@ export default function AuthPage({ onAuthed }: { onAuthed: (u: SessionUser) => v
   };
 
   return (
-    <div className="min-h-screen w-full flex items-center justify-center p-4 font-sans text-slate-100 selection:bg-cyan-400/25 bg-[radial-gradient(circle_at_top_left,_rgba(56,189,248,0.18),_transparent_36%),radial-gradient(circle_at_bottom_right,_rgba(168,85,247,0.18),_transparent_38%),linear-gradient(135deg,_#07111f_0%,_#120b1f_48%,_#07130f_100%)]">
+    <div className="min-h-screen w-full flex items-center justify-center p-4 font-sans text-slate-100 selection:bg-cyan-400/25 bg-[#0b0b0e]">
       <div className="pointer-events-none absolute inset-0 bg-[linear-gradient(rgba(255,255,255,0.035)_1px,_transparent_1px),linear-gradient(90deg,rgba(255,255,255,0.035)_1px,_transparent_1px)] bg-[size:48px_48px] opacity-25" />
 
       <div className="relative w-full max-w-md animate-in zoom-in-95 fade-in duration-300">
@@ -268,6 +271,11 @@ export default function AuthPage({ onAuthed }: { onAuthed: (u: SessionUser) => v
                 <AlertCircle className="w-4 h-4 shrink-0" />
                 {err}
               </div>
+            )}
+            {devResetUrl && (
+              <a href={devResetUrl} className="block rounded-xl border border-amber-300/30 bg-amber-300/10 px-3 py-2 text-xs text-amber-200 break-all">
+                开发环境重置链接（仅本地显示，点击设置新密码）
+              </a>
             )}
             {msg && (
               <div className="flex items-start gap-2 text-xs text-emerald-300 bg-emerald-500/10 border border-emerald-400/20 rounded-xl px-3 py-2 animate-in fade-in">

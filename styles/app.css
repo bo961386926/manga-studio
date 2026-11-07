@@ -1,3 +1,410 @@
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
+
+/* ============================================================================
+ * 漫剧工场 Dual Studio Theme Engine (v2 - 全页面无死角覆盖)
+ * 1. 🌙 柔和暗色 (html.dark / 默认): 北欧石板蓝灰 (#181b24 / #1e222d / #252a37 / #2d3344)
+ * 2. ☀️ 清爽白色 (html.light): 温润云母白昼 (#f3f5f9 / #ffffff / #f8fafc / #e2e8f0)
+ *    全量覆盖 ProjectCanvas、Dashboard(项目库)、20导演库、模型配置、管理后台、登录页与四阶段子页
+ * ============================================================================ */
+
+.font-mono {
+  font-family: 'JetBrains Mono Variable', 'JetBrains Mono', ui-monospace, monospace;
+}
+
+/* ----------------------------------------------------------------------------
+ * 1. 🌙 柔和暗色模式 (Soft Slate Dark - 温润通透、层次分明、不压抑)
+ * ---------------------------------------------------------------------------- */
+html:not(.light),
+html.dark {
+  color-scheme: dark;
+}
+
+html:not(.light) body,
+html.dark body {
+  background-color: #181b24 !important;
+  color: #f1f5f9 !important;
+}
+
+/* 消除所有页面的死黑渐变背景，统一为柔和石板蓝灰底色 */
+html:not(.light) [class*="135deg,_#07111f"] {
+  background-image: radial-gradient(circle at top left, rgba(56, 189, 248, 0.12), transparent 35%),
+    radial-gradient(circle at bottom right, rgba(168, 85, 247, 0.1), transparent 35%),
+    linear-gradient(135deg, #181b24 0%, #1d212c 50%, #171b23 100%) !important;
+}
+
+/* 画布底层与深色底板提亮为柔和石板蓝灰 (#181b24) */
+html:not(.light) [class*="bg-[#050505]"],
+html:not(.light) [class*="bg-[#070709]"],
+html:not(.light) [class*="bg-[#09090c]"],
+html:not(.light) [class*="bg-[#09090d]"],
+html:not(.light) [class*="bg-[#0a0a0c]"],
+html:not(.light) [class*="bg-[#0a0a0e]"],
+html:not(.light) [class*="bg-[#0b0b0e]"] {
+  background-color: #181b24 !important;
+}
+
+/* 侧边栏与主面板底色提亮为舒适深灰蓝 (#1e222d) */
+html:not(.light) [class*="bg-[#0d0d11]"],
+html:not(.light) [class*="bg-[#0d0d12]"],
+html:not(.light) [class*="bg-[#0e0e12]"],
+html:not(.light) [class*="bg-[#0e0e13]"],
+html:not(.light) [class*="bg-[#101014]"],
+html:not(.light) [class*="bg-[#111115]"],
+html:not(.light) [class*="bg-[#111116]"],
+html:not(.light) [class*="bg-[#111118]"],
+html:not(.light) [class*="bg-slate-950"] {
+  background-color: #1e222d !important;
+}
+
+/* 顶栏、副栏与卡片容器提亮为温润岩灰 (#252a37) */
+html:not(.light) [class*="bg-[#121217]"],
+html:not(.light) [class*="bg-[#121218]"],
+html:not(.light) [class*="bg-[#121219]"],
+html:not(.light) [class*="bg-[#12121a]"],
+html:not(.light) [class*="bg-[#131318]"],
+html:not(.light) [class*="bg-[#141419]"],
+html:not(.light) [class*="bg-[#14141a]"],
+html:not(.light) [class*="bg-[#14141c]"],
+html:not(.light) [class*="bg-[#14141d]"],
+html:not(.light) [class*="bg-[#15151c]"],
+html:not(.light) [class*="bg-[#15151d]"],
+html:not(.light) [class*="bg-[#15151e]"],
+html:not(.light) [class*="bg-[#16161d]"],
+html:not(.light) [class*="bg-[#16161e]"],
+html:not(.light) [class*="bg-[#16161f]"],
+html:not(.light) [class*="bg-[#161620]"],
+html:not(.light) [class*="bg-slate-900"] {
+  background-color: #252a37 !important;
+}
+
+/* 悬浮框、输入框、次级卡片与激活态提亮为柔和蓝灰 (#2d3344) */
+html:not(.light) [class*="bg-[#17171f]"],
+html:not(.light) [class*="bg-[#171720]"],
+html:not(.light) [class*="bg-[#171721]"],
+html:not(.light) [class*="bg-[#181820]"],
+html:not(.light) [class*="bg-[#181822]"],
+html:not(.light) [class*="bg-[#181824]"],
+html:not(.light) [class*="bg-[#191922]"],
+html:not(.light) [class*="bg-[#1a1a22]"],
+html:not(.light) [class*="bg-[#1a1a24]"],
+html:not(.light) [class*="bg-[#1b1b24]"],
+html:not(.light) [class*="bg-[#1b1b26]"],
+html:not(.light) [class*="bg-[#1c1c24]"],
+html:not(.light) [class*="bg-[#1c1c26]"],
+html:not(.light) [class*="bg-slate-800"] {
+  background-color: #2d3344 !important;
+}
+
+/* 按钮与高亮胶囊提亮为清晰石板色 (#363d52) */
+html:not(.light) [class*="bg-[#1e1e28]"],
+html:not(.light) [class*="bg-[#1e1e2a]"],
+html:not(.light) [class*="bg-[#1f1f29]"],
+html:not(.light) [class*="bg-[#20202a]"],
+html:not(.light) [class*="bg-[#20202c]"],
+html:not(.light) [class*="bg-[#20202e]"],
+html:not(.light) [class*="bg-[#22222c]"],
+html:not(.light) [class*="bg-[#22222d]"],
+html:not(.light) [class*="bg-[#222230]"],
+html:not(.light) [class*="bg-[#24242e]"],
+html:not(.light) [class*="bg-[#24242f]"],
+html:not(.light) [class*="bg-[#252530]"],
+html:not(.light) [class*="bg-[#282834]"],
+html:not(.light) [class*="bg-[#282836]"],
+html:not(.light) [class*="bg-[#282838]"],
+html:not(.light) [class*="bg-[#2c2c3a]"],
+html:not(.light) [class*="bg-[#2c2c3c]"] {
+  background-color: #363d52 !important;
+}
+
+html:not(.light) .text-zinc-400,
+html:not(.light) .text-slate-400 {
+  color: #aeb9cc !important;
+}
+html:not(.light) .text-zinc-500,
+html:not(.light) .text-slate-500 {
+  color: #8b98b0 !important;
+}
+html:not(.light) [class*="border-white/"] {
+  border-color: rgba(255, 255, 255, 0.12) !important;
+}
+
+html:not(.light) ::-webkit-scrollbar-track {
+  background: #181b24;
+}
+html:not(.light) ::-webkit-scrollbar-thumb {
+  background: #363d52;
+  border-radius: 4px;
+}
+
+/* ----------------------------------------------------------------------------
+ * 2. ☀️ 清爽白色模式 (Daylight Ivory Studio - 全站统一清爽白昼，无任何漏网黑底)
+ * ---------------------------------------------------------------------------- */
+html.light {
+  color-scheme: light !important;
+}
+
+html.light body {
+  background-color: #f3f5f9 !important;
+  color: #0f172a !important;
+}
+
+html.light select,
+html.light input,
+html.light textarea {
+  color-scheme: light !important;
+}
+
+/* 关键修复：将项目库(Dashboard)、登录页(AuthPage)、管理后台(AdminPanel)的深色渐变底板替换为清爽白昼渐变！ */
+html.light [class*="135deg,_#07111f"],
+html.light [class*="radial-gradient(circle_at_top_left"] {
+  background-image: radial-gradient(circle at top left, rgba(14, 165, 233, 0.08), transparent 36%),
+    radial-gradient(circle at bottom right, rgba(139, 92, 246, 0.07), transparent 36%),
+    linear-gradient(180deg, #f4f6fb 0%, #eef2f8 100%) !important;
+  background-color: #f3f5f9 !important;
+  color: #0f172a !important;
+}
+
+/* 消除项目卡片封面底部的深色渐变遮罩 */
+html.light [class*="from-slate-900"],
+html.light [class*="from-slate-950"] {
+  --tw-gradient-from: rgba(241, 245, 249, 0.85) !important;
+  --tw-gradient-via: rgba(248, 250, 252, 0.4) !important;
+  --tw-gradient-to: rgba(224, 242, 254, 0.3) !important;
+}
+
+/* 画布主背景：柔和云母浅灰蓝 (#f1f4f9)，带细腻深色点阵 */
+html.light [class*="bg-[#050505]"],
+html.light [class*="bg-[#070709]"],
+html.light [class*="bg-[#09090c]"],
+html.light [class*="bg-[#09090d]"],
+html.light [class*="bg-[#0b0b0e]"] {
+  background-color: #f1f4f9 !important;
+}
+
+html.light .creation-workspace [class*="radial-gradient"] {
+  background-image: radial-gradient(rgba(15, 23, 42, 0.11) 1px, transparent 1px) !important;
+}
+
+/* 侧边栏、主面板、抽屉与弹窗主底色：纯净暖白 (#ffffff) */
+html.light [class*="bg-[#0a0a0c]"],
+html.light [class*="bg-[#0a0a0e]"],
+html.light [class*="bg-[#0d0d11]"],
+html.light [class*="bg-[#0d0d12]"],
+html.light [class*="bg-[#111115]"],
+html.light [class*="bg-[#111116]"],
+html.light [class*="bg-[#111118]"],
+html.light [class*="bg-slate-950"] {
+  background-color: #ffffff !important;
+  box-shadow: 0 4px 20px -4px rgba(15, 23, 42, 0.06) !important;
+}
+
+/* 顶栏、导航条与次级面板：温润浅灰白 (#f8fafc) */
+html.light [class*="bg-[#0e0e12]"],
+html.light [class*="bg-[#0e0e13]"],
+html.light [class*="bg-[#101014]"],
+html.light [class*="bg-[#121217]"],
+html.light [class*="bg-[#121218]"],
+html.light [class*="bg-[#121219]"],
+html.light [class*="bg-[#12121a]"],
+html.light [class*="bg-[#131318]"],
+html.light [class*="bg-[#141419]"],
+html.light [class*="bg-[#14141a]"],
+html.light [class*="bg-[#14141c]"],
+html.light [class*="bg-[#15151c]"],
+html.light [class*="bg-[#15151d]"],
+html.light [class*="bg-slate-900"] {
+  background-color: #f8fafc !important;
+}
+
+/* 画布节点卡、Markdown 规范卡、制作计划卡：纯白卡片配柔和投影 (#ffffff) */
+html.light [class*="bg-[#14141d]"],
+html.light [class*="bg-[#15151e]"],
+html.light [class*="bg-[#16161d]"],
+html.light [class*="bg-[#16161e]"],
+html.light [class*="bg-[#16161f]"],
+html.light [class*="bg-[#161620]"],
+html.light [class*="bg-[#17171f]"],
+html.light [class*="bg-[#171720]"],
+html.light [class*="bg-[#171721]"] {
+  background-color: #ffffff !important;
+  box-shadow: 0 6px 20px -4px rgba(15, 23, 42, 0.07), 0 2px 6px -1px rgba(15, 23, 42, 0.04) !important;
+}
+
+/* 输入框、分组底板、未激活胶囊：淡雅云灰 (#f1f5f9) */
+html.light [class*="bg-[#181820]"],
+html.light [class*="bg-[#181822]"],
+html.light [class*="bg-[#181824]"],
+html.light [class*="bg-[#191922]"],
+html.light [class*="bg-[#1a1a22]"],
+html.light [class*="bg-[#1a1a24]"],
+html.light [class*="bg-[#1b1b24]"],
+html.light [class*="bg-[#1b1b26]"],
+html.light [class*="bg-[#1c1c24]"],
+html.light [class*="bg-[#1c1c26]"],
+html.light [class*="bg-slate-800"],
+html.light [class*="bg-slate-700"],
+html.light [class*="bg-zinc-700"],
+html.light [class*="bg-zinc-600"] {
+  background-color: #f1f5f9 !important;
+}
+
+/* 激活按钮、选中Tab、对话气泡：清爽浅蓝灰 (#e2e8f0) */
+html.light [class*="bg-[#1e1e28]"],
+html.light [class*="bg-[#1e1e2a]"],
+html.light [class*="bg-[#1f1f29]"],
+html.light [class*="bg-[#20202a]"],
+html.light [class*="bg-[#20202c]"],
+html.light [class*="bg-[#20202e]"],
+html.light [class*="bg-[#22222c]"],
+html.light [class*="bg-[#22222d]"],
+html.light [class*="bg-[#222230]"],
+html.light [class*="bg-[#24242e]"],
+html.light [class*="bg-[#24242f]"],
+html.light [class*="bg-[#252530]"],
+html.light [class*="bg-[#282834]"],
+html.light [class*="bg-[#282836]"],
+html.light [class*="bg-[#282838]"],
+html.light [class*="bg-[#2c2c3a]"],
+html.light [class*="bg-[#2c2c3c]"] {
+  background-color: #e2e8f0 !important;
+}
+
+html.light [class*="bg-white/5"],
+html.light [class*="bg-white/[0.0"] {
+  background-color: #f8fafc !important;
+}
+html.light [class*="bg-white/10"],
+html.light [class*="bg-white/15"] {
+  background-color: #e2e8f0 !important;
+}
+
+/* 浅色模式下的彩色徽章底色优化（柔和浅底 + 深色高对比文字） */
+html.light [class*="bg-amber-950"],
+html.light [class*="bg-amber-500/1"],
+html.light [class*="bg-amber-500/2"],
+html.light [class*="bg-amber-400/1"] {
+  background-color: #fef3c7 !important;
+  border-color: #fcd34d !important;
+}
+html.light [class*="bg-cyan-950"],
+html.light [class*="bg-cyan-500/1"],
+html.light [class*="bg-cyan-400/1"],
+html.light [class*="bg-cyan-300/1"],
+html.light [class*="bg-cyan-300/["] {
+  background-color: #e0f2fe !important;
+  border-color: #7dd3fc !important;
+}
+html.light [class*="bg-emerald-500/1"],
+html.light [class*="bg-emerald-500/2"],
+html.light [class*="bg-emerald-400/1"],
+html.light [class*="bg-green-500/1"] {
+  background-color: #d1fae5 !important;
+  border-color: #6ee7b7 !important;
+}
+html.light [class*="bg-indigo-500/1"],
+html.light [class*="bg-indigo-500/2"],
+html.light [class*="bg-violet-400/1"],
+html.light [class*="bg-purple-500/1"],
+html.light [class*="bg-purple-950"] {
+  background-color: #e0e7ff !important;
+  border-color: #a5b4fc !important;
+}
+html.light [class*="bg-red-900"],
+html.light [class*="bg-red-950"],
+html.light [class*="bg-red-500/1"],
+html.light [class*="bg-rose-500/1"] {
+  background-color: #fee2e2 !important;
+  border-color: #fca5a5 !important;
+}
+
+/* 浅色模式下文字层级：深邃石板黑与舒适中灰 */
+html.light .text-white,
+html.light .text-zinc-100,
+html.light .text-slate-100 {
+  color: #0f172a !important;
+}
+html.light .text-zinc-200,
+html.light .text-slate-200,
+html.light .text-zinc-300,
+html.light .text-slate-300 {
+  color: #334155 !important;
+}
+html.light .text-zinc-400,
+html.light .text-slate-400,
+html.light .text-zinc-500,
+html.light .text-slate-500,
+html.light .text-zinc-600,
+html.light .text-slate-600 {
+  color: #64748b !important;
+}
+
+/* 浅色模式下彩色文字加深，杜绝浅青/浅黄/浅紫在白底上看不清 */
+html.light [class*="text-cyan-50"],
+html.light [class*="text-cyan-1"],
+html.light [class*="text-cyan-2"],
+html.light [class*="text-cyan-3"],
+html.light [class*="text-cyan-4"] {
+  color: #0369a1 !important;
+}
+html.light [class*="text-amber-1"],
+html.light [class*="text-amber-2"],
+html.light [class*="text-amber-3"],
+html.light [class*="text-amber-4"] {
+  color: #b45309 !important;
+}
+html.light [class*="text-emerald-2"],
+html.light [class*="text-emerald-3"],
+html.light [class*="text-emerald-4"],
+html.light [class*="text-green-3"],
+html.light [class*="text-green-4"] {
+  color: #047857 !important;
+}
+html.light [class*="text-indigo-2"],
+html.light [class*="text-indigo-3"],
+html.light [class*="text-indigo-4"],
+html.light [class*="text-violet-2"],
+html.light [class*="text-violet-3"] {
+  color: #4338ca !important;
+}
+html.light [class*="text-purple-2"],
+html.light [class*="text-purple-3"],
+html.light [class*="text-purple-4"],
+html.light [class*="text-fuchsia-2"],
+html.light [class*="text-fuchsia-3"] {
+  color: #6d28d9 !important;
+}
+html.light [class*="text-red-2"],
+html.light [class*="text-red-3"],
+html.light [class*="text-red-4"],
+html.light [class*="text-rose-2"],
+html.light [class*="text-rose-3"] {
+  color: #be123c !important;
+}
+
+/* 保持缩略图角标 (bg-black/75, bg-black/80) 在浅色模式下依然是半透明深底白字 */
+html.light [class*="bg-black/7"],
+html.light [class*="bg-black/8"] {
+  background-color: rgba(15, 23, 42, 0.78) !important;
+  color: #ffffff !important;
+}
+
+/* 浅色模式下全局边框柔化 */
+html.light [class*="border-white/"],
+html.light [class*="border-slate-7"],
+html.light [class*="border-zinc-7"],
+html.light [class*="border-zinc-9"] {
+  border-color: #e2e8f0 !important;
+}
+html.light [class*="border-cyan-200/"] {
+  border-color: #7dd3fc !important;
+}
+
+html.light ::-webkit-scrollbar-track {
+  background: #f1f5f9 !important;
+}
+html.light ::-webkit-scrollbar-thumb {
+  background: #cbd5e1 !important;
+  border-radius: 4px;
+}

@@ -5,7 +5,7 @@ import {getPreferredGatewayModel} from '../services/gatewayModels';
 import {invokeChat} from '../services/modelGatewayClient';
 import {requestAgentPlan} from '../services/agentPlan';
 import type {ProjectState} from '../types';
-const project={id:'p1',title:'故事',rawScript:'正文',targetDuration:'60秒',shots:[],scriptData:null} as ProjectState;
+const project={id:'p1',title:'故事',rawScript:'正文',targetDuration:'60秒',shots:[],scriptData:null} as unknown as ProjectState;
 describe('agent plan gateway',()=>{
  beforeEach(()=>{vi.clearAllMocks();vi.mocked(getPreferredGatewayModel).mockResolvedValue({id:'model',name:'模型'} as any)});
  it('makes a single text invocation, returns reviewable proposal and leaves project unchanged',async()=>{

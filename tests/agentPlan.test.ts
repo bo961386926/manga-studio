@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { createPlanSnapshot, parseAgentPlan, approveAgentPlan, rejectAgentPlan, updateAgentPlan } from '../services/agentPlan';
 import type {ProjectState} from '../types';
-const project={id:'one',rawScript:'一个故事',title:'甲',shots:[],scriptData:null} as ProjectState;
+const project={id:'one',rawScript:'一个故事',title:'甲',shots:[],scriptData:null} as unknown as ProjectState;
 describe('reviewable agent plan',()=>{
  it('validates model response and retains no executable instructions',()=>{
   const result=parseAgentPlan(JSON.stringify({summary:'制作一集',steps:[{title:'分析剧本',description:'提取人物',tool:'deleteAll'},{title:'分镜',description:'分解镜头'}]}));

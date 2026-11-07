@@ -8,7 +8,7 @@ import { withUserContext } from '../db.js';
 import { requireUser, csrfProtection, hashIp, wrap } from '../auth/middleware.js';
 import { recordAudit } from '../auth/audit.js';
 import { assertModelAccess, assertPrompt, assertAspectRatio, assertDuration, assertReferenceCount, PolicyError } from '../model-gateway/policy.js';
-import { invokeSync, createAsyncJob, findJob, findVideoJobByKey, pollJob, cancelJob, storeTextResult, storeMediaResult, IdempotencyConflictError } from '../model-gateway/gateway.js';
+import { invokeSync, createAsyncJob, findJob, findVideoJobByKey, pollJob, storeTextResult, storeMediaResult, IdempotencyConflictError } from '../model-gateway/gateway.js';
 import {
   buildChatRequest, parseChatResponse,
   buildImageRequest, parseImageResponse,
@@ -824,8 +824,11 @@ modelGatewayRouter.post(
   wrap(csrfProtection),
   wrap(async (req, res) => {
     const isAdmin = req.user.role === 'admin';
-    const job = await cancelJob({ userId: req.user.user_id, isAdmin, jobId: req.params.jobId });
+    const job = await findJob({ userId: req.user.user_id, isAdmin, jobId: req.params.jobId });
     if (!job) return res.status(404).json({ schemaVersion: 1, error: { code: 'NOT_FOUND', message: 'job not found' } });
+    if (!['succeeded', 'failed', 'cancelled', 'expired'].includes(job.status)) {
+      return res.status(409).json({ schemaVersion: 1, error: { code: 'CANCEL_UNSUPPORTED', message: '无法确认供应商已停止任务，请核查供应商的任务记录；任务可能仍在运行并产生费用。' } });
+    }
     await audit(req, { eventType: 'model.job.cancel', result: 'success', metadata: { detail: job.status } });
     return res.json({ schemaVersion: 1, jobId: job.id, status: job.status });
   })

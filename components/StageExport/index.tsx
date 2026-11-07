@@ -1,6 +1,7 @@
+import { getProductionChecks, generateDeliverySummary } from '../../services/workspaceContext';
 // Author: forsearch | Updated: 2026-04-30
 import React, { useState, useRef, useEffect } from 'react';
-import { Film } from 'lucide-react';
+import { Film, Copy, Check } from 'lucide-react';
 import { ProjectState } from '../../types';
 import { downloadMasterVideo, downloadSourceAssets } from '../../services/exportService';
 import { mergeShotsToSingleMp4 } from '../../services/videoMerger';
@@ -30,6 +31,7 @@ interface Props {
 const StageExport: React.FC<Props> = ({ project }) => {
   const { showAlert } = useAlert();
   const completedShots = getCompletedShots(project);
+  const productionChecks = getProductionChecks(project);
   const progress = calculateProgress(project);
   const estimatedDuration = calculateEstimatedDuration(project);
 
@@ -47,8 +49,10 @@ const StageExport: React.FC<Props> = ({ project }) => {
   const [mergePhase, setMergePhase] = useState('');
   const [mergeProgress, setMergeProgress] = useState(0);
 
-  // 字幕：默认烧录台词；没有台词的项目可切到「动作描述」
-  const [burnSubtitles, setBurnSubtitles] = useState(true);
+  // 字幕：默认烧录台词（继承工作台 exportSettings.subtitleEnabled）；没有台词的项目可切到「动作描述」
+  const [burnSubtitles, setBurnSubtitles] = useState(
+    project.exportSettings?.subtitleEnabled ?? true
+  );
   const [subtitleSource, setSubtitleSource] = useState<'dialogue' | 'action'>('dialogue');
   const [dubNarration, setDubNarration] = useState(false);
   const [bgmFile, setBgmFile] = useState<File | null>(null);
@@ -61,6 +65,7 @@ const StageExport: React.FC<Props> = ({ project }) => {
   const [showVideoPlayer, setShowVideoPlayer] = useState(false);
   const [currentShotIndex, setCurrentShotIndex] = useState(0);
   const [isPlaying, setIsPlaying] = useState(false);
+  const [copiedEdl, setCopiedEdl] = useState(false);
   const videoRef = useRef<HTMLVideoElement>(null);
 
   useEffect(() => {
@@ -182,7 +187,17 @@ const StageExport: React.FC<Props> = ({ project }) => {
         for (let i = 0; i < narrShots.length; i++) {
           setMergePhase(`配音 ${i + 1}/${narrShots.length}...`);
           setMergeProgress(Math.round(((i + 1) / narrShots.length) * 15));
-          const r = await invokeTts(ttsModel.id, { prompt: narrShots[i].text }, makeIdempotencyKey('tts'));
+          const shotObj = timelineShots.find((s) => s.id === narrShots[i].shotId);
+          const charId = shotObj?.characters?.[0];
+          const charVoice = project.scriptData?.characters.find(
+            (c) => String(c.id) === String(charId)
+          )?.voiceProfile;
+          const voiceParam = charVoice?.id || charVoice?.name;
+          const r = await invokeTts(
+            ttsModel.id,
+            { prompt: narrShots[i].text, ...(voiceParam ? { voice: voiceParam } : {}) },
+            makeIdempotencyKey('tts')
+          );
           const res = await fetch(`/api/model-invocations/media-assets/${r.assetId}/content`);
           if (!res.ok) throw new Error(`配音音频下载失败: HTTP ${res.status}`);
           narrationData.push(new Uint8Array(await res.arrayBuffer()));
@@ -190,7 +205,12 @@ const StageExport: React.FC<Props> = ({ project }) => {
         mergeOptions.narrationData = narrationData;
         mergeOptions.narrationTimings = narrShots.map(({startSeconds,durationSeconds})=>({startSeconds,durationSeconds}));
       }
-      if (bgmFile) mergeOptions.bgmData = new Uint8Array(await bgmFile.arrayBuffer());
+      if (bgmFile) {
+        mergeOptions.bgmData = new Uint8Array(await bgmFile.arrayBuffer());
+        if (project.exportSettings?.bgmVolume !== undefined) {
+          mergeOptions.bgmVolume = project.exportSettings.bgmVolume;
+        }
+      }
       if (dubNarration || bgmFile) mergeOptions.keepOriginalAudio = keepOriginalAudio;
       await mergeShotsToSingleMp4(
         timelineShots,
@@ -301,6 +321,31 @@ const StageExport: React.FC<Props> = ({ project }) => {
       <div className="flex-1 overflow-y-auto p-8 md:p-12">
         <div className="max-w-6xl mx-auto space-y-8">
           
+          <section aria-label="交付检查" className="production-checks border border-slate-600 rounded-xl p-4 text-sm text-slate-200">
+            <div className="flex justify-between items-center flex-wrap gap-2">
+              <h3 className="font-semibold">交付检查</h3>
+              <button
+                type="button"
+                onClick={async () => {
+                  const summary = generateDeliverySummary(project);
+                  try {
+                    await navigator.clipboard.writeText(summary);
+                    setCopiedEdl(true);
+                    setTimeout(() => setCopiedEdl(false), 2500);
+                  } catch {
+                    // clipboard fallback
+                  }
+                }}
+                className="text-xs bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-600 px-3 py-1.5 rounded-lg flex items-center gap-1.5"
+              >
+                {copiedEdl ? <Check size={13} className="text-emerald-400" /> : <Copy size={13} />}
+                {copiedEdl ? '已复制交付决定清单' : '复制交付决定清单 (EDL)'}
+              </button>
+            </div>
+            <p className="text-xs text-slate-300 mt-2 leading-5">当前采用的视频版本将进入预览和导出。已有素材仍需人工复核人物、对白、声音与衔接。</p>
+            {productionChecks.length ? <ul className="mt-3 space-y-2 text-amber-200">{productionChecks.map((check,index)=><li key={`${check.shotId || 'global'}-${index}`}>{check.message}</li>)}</ul> : <p className="mt-3 text-cyan-200">所有镜头均有视频，可继续预览检查。</p>}
+            {productionChecks.some(c=>c.kind==='missing-video')&&<p className="text-xs text-slate-300 mt-3">当前导出只包含已有视频的镜头，尚不构成完整一集。</p>}
+          </section>
           <div>
             <StatusPanel 
               project={project}

@@ -8,6 +8,7 @@ import { getFinalValue, validateConfig } from './utils';
 import { DEFAULTS, VISUAL_STYLE_OPTIONS } from './constants';
 import ConfigPanel from './ConfigPanel';
 import ScriptEditor from './ScriptEditor';
+import { saveScriptDraft } from './scriptDraft';
 import SceneBreakdown from './SceneBreakdown';
 
 interface Props {
@@ -421,7 +422,7 @@ const StageScript: React.FC<Props> = ({ project, updateProject }) => {
           />
           <ScriptEditor
             script={localScript}
-            onChange={setLocalScript}
+            onChange={(value) => saveScriptDraft(value, setLocalScript, updateProject)}
             onContinue={handleContinueScript}
             onRewrite={handleRewriteScript}
             isContinuing={isContinuing}

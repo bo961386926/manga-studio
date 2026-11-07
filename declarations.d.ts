@@ -14,6 +14,11 @@ declare module '*.svg' {
   export default value;
 }
 
+declare module '*.css' {
+  const value: Record<string, string>;
+  export default value;
+}
+
 // Electron preload bridge (see electron/preload.cjs)
 interface Window {
   mangaStudioBridge?: {

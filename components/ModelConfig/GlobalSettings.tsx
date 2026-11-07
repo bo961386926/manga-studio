@@ -90,7 +90,7 @@ const GlobalSettings: React.FC<GlobalSettingsProps> = ({ onRefresh }) => {
     updateProvider(providerId, { apiKey: undefined } as any);
     setProviderKeys(prev => ({
       ...prev,
-      [providerId]: { apiKey: '', ...prev[providerId], status: 'idle', message: '' },
+      [providerId]: { ...prev[providerId], apiKey: '', status: 'idle', message: '' },
     }));
     onRefresh();
   };

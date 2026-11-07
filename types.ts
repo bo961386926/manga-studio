@@ -17,6 +17,9 @@ export interface Character {
   negativePrompt?: string;
   coreFeatures?: string;
   referenceImage?: string;
+  primaryVariationId?: string;
+  voiceProfile?: { name: string; sampleUrl?: string; gender?: string; tone?: string; id?: string };
+  props?: string[];
   variations: CharacterVariation[];
   status?: 'pending' | 'generating' | 'completed' | 'failed';
 }
@@ -69,6 +72,7 @@ export interface VideoInterval {
 
 export type ShotVersionKind = 'start' | 'end' | 'video';
 export interface ShotInputs {
+  text?: { actionSummary: string; dialogue?: string; cameraMovement: string; continuity?: Shot['continuity'] };
   sceneId: string;
   sceneName?: string;
   characters: { id: string; name?: string; variationId?: string }[];
@@ -100,6 +104,27 @@ export interface Shot {
   versions?: ShotVersion[];
   generationInputs?: Partial<Record<ShotVersionKind, ShotInputs>>;
   videoModel?: string; // 统一使用字符串，具体模型 ID 由网关解析
+  continuity?: {
+    constraints?: string;
+    startState?: string;
+    endState?: string;
+    propsInUse?: string[];
+    staging?: string;
+    mood?: string;
+  };
+  mediaNeedsReview?: boolean;
+  reviewNotes?: string;
+}
+
+export interface WorkspaceScope { kind: 'character' | 'scene' | 'shot'; id: string }
+export interface WorkspaceActivity {
+  id: string;
+  instruction: string;
+  scope: WorkspaceScope;
+  createdAt: number;
+  status: 'pending' | 'proposed' | 'applied' | 'discarded' | 'failed';
+  message: string;
+  model?: string;
 }
 
 export interface ScriptData {
@@ -161,6 +186,8 @@ export interface AgentRevisionCharacter {
   age?: string;
   personality?: string;
   visualPrompt?: string;
+  props?: string[];
+  voiceProfile?: { name: string; sampleUrl?: string; gender?: string; tone?: string; id?: string };
 }
 
 export interface AgentRevisionScene {
@@ -183,9 +210,13 @@ export interface AgentRevisionShot {
   actionSummary: string;
   dialogue?: string;
   cameraMovement?: string;
+  shotSize?: string;
+  continuity?: Shot['continuity'];
 }
 
 export interface AgentRevisionProposal {
+  scope?: WorkspaceScope;
+  activityId?: string;
   planId?: string;
   projectId: string;
   sourceSnapshot: string;
@@ -206,6 +237,17 @@ export interface AgentBreakdownProposal {
   shots: Shot[];
 }
 
+export interface SeriesProfile {
+  id: string;
+  title: string;
+  visualStyle?: string;
+  language?: string;
+  targetDuration?: string;
+  characters: Character[];
+  scenes: Scene[];
+  exportedAt: number;
+}
+
 export interface ProjectState {
   id: string;
   title: string;
@@ -216,6 +258,14 @@ export interface ProjectState {
   agentPlan?: AgentPlan;
   agentBreakdown?: AgentBreakdownProposal;
   agentRevision?: AgentRevisionProposal;
+  workspaceActivities?: WorkspaceActivity[];
+  seriesProfileId?: string;
+  directorSkillId?: string;
+  exportSettings?: {
+    bgmVolume?: number;
+    dubbingVolume?: number;
+    subtitleEnabled?: boolean;
+  };
   /** 列表封面（人物/场景参考图或关键帧），仅服务端列表接口返回 */
   cover?: string;
   /** 一句话梗概，仅服务端列表接口返回 */

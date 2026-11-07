@@ -251,7 +251,7 @@ export const createAsyncJob = async ({ userId, isAdmin, model, provider, idempot
       )
     );
     // submission_uncertain 状态不退款（需人工介入），但记录等待解决
-    // 后台调度器会定期检查并超过阈值后退款（见 resolveStaleUncertainJobs）
+    // 当前没有自动调度此类任务；保留状态供人工核查，不能自动重提。
     return { schemaVersion: 1, kind: 'job', jobId: job.id, status: 'submission_uncertain' };
   }
 
@@ -300,14 +300,8 @@ export const pollJob = async ({ userId, isAdmin, job, deps }) => {
       return { ...job, status: 'cancelled' };
     });
   }
-  if (job.expires_at && new Date(job.expires_at).getTime() < Date.now()) {
-    return withUserContext({ userId, isAdmin }, async (client) => {
-      await client.query(`UPDATE model_jobs SET status = 'expired', updated_at = NOW() WHERE id = $1`, [job.id]);
-      // 任务过期未完成 → 退款
-      await refundCredits(client, { userId, refId: job.invocation_id });
-      return { ...job, status: 'expired' };
-    });
-  }
+  // A local deadline does not establish the provider's outcome. Continue
+  // polling a known task rather than marking it failed and refunding blindly.
   if (!job.upstream_task_id) {
     return withUserContext({ userId, isAdmin }, async (client) => {
       await client.query(`UPDATE model_jobs SET status = 'submission_uncertain', updated_at = NOW() WHERE id = $1`, [job.id]);

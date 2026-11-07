@@ -104,4 +104,65 @@ describe('incremental project revision', () => {
       shots: [{ id: 'shot-1', sceneId: 'scene-1', actionSummary: '走入山谷', cameraMovement: '固定' }],
     }))).toBeNull();
   });
+
+  it('applies a scoped revision without a plan and shows exact field changes', () => {
+    const scoped = proposal({ planId: undefined, scope: { kind: 'shot', id: 'shot-1' }, shots: [{ id: 'shot-1', actionSummary: '停下并望向月亮' }] });
+    const preview = previewRevision(project, scoped);
+    expect(preview?.details).toEqual([{ label: '镜头 1 · 动作', before: '走入山谷', after: '停下并望向月亮' }]);
+    expect(preview?.project.shots[0].interval?.videoUrl).toBe(project.shots[0].interval?.videoUrl);
+    expect(preview?.project.shots[0].interval?.videoPrompt).toBeUndefined();
+    expect(preview?.project.shots[0].keyframes[0].visualPrompt).toBe('停下并望向月亮');
+    expect(preview?.project.shots[0].versions).toEqual(expect.arrayContaining(project.shots[0].versions!));
+    expect(preview?.project.shots[0].mediaNeedsReview).toBe(true);
+    expect(applyRevision({ ...project, rawScript: '更新' }, scoped)).toBeNull();
+    expect(applyRevision(project, { ...scoped, characters: [{ id: 'char-1', name: '被越界修改' }] })).toBeNull();
+  });
+
+  it('allows a scoped candidate to remove dialogue without changing other fields', () => {
+    const parsed = parseRevision(JSON.stringify({ shots: [{ id: 'shot-1', actionSummary: '走入山谷', dialogue: '' }] }), project);
+    const result = applyRevision(project, proposal({ ...parsed, planId: undefined, scope: { kind: 'shot', id: 'shot-1' } }));
+    expect(result?.shots[0].dialogue).toBe('');
+    expect(result?.shots[0].cameraMovement).toBe('固定');
+  });
+
+  it('marks only shots depending on an edited asset for review without replacing their media', () => {
+    const selected = { ...project, shots: [...project.shots, { ...project.shots[0], id: 'unrelated', characters: [] }] };
+    const scoped = proposal({ planId: undefined, sourceSnapshot: createPlanSnapshot(selected), scope: { kind: 'character', id: 'char-1' }, characters: [{ id: 'char-1', name: '小明', personality: '更加冷静' }] });
+    const result = applyRevision(selected, scoped);
+    expect(result?.shots[0].mediaNeedsReview).toBe(true);
+    expect(result?.shots[0].interval).toBe(selected.shots[0].interval);
+    expect(result?.shots[1]).toBe(selected.shots[1]);
+  });
+
+  it('parses, diffs, and applies V2 character props/voiceProfile and shot continuity/shotSize', () => {
+    const parsed = parseRevision(JSON.stringify({
+      characters: [{
+        id: 'char-1',
+        props: ['青铜古剑', '玉佩'],
+        voiceProfile: { name: '清朗少年音', tone: '坚定沉稳' },
+      }],
+      shots: [{
+        id: 'shot-1',
+        shotSize: '特写 Close-up',
+        continuity: {
+          constraints: '冷蓝月光侧逆光，保持180度轴线左侧',
+          staging: '立于山谷崖边',
+          propsInUse: ['青铜古剑'],
+        },
+      }],
+    }), approved);
+    const preview = previewRevision(approved, proposal(parsed));
+    expect(preview).not.toBeNull();
+    expect(preview?.details.map(d => d.label)).toEqual(expect.arrayContaining([
+      '小明 · 专属道具',
+      '小明 · 音色设定',
+      '镜头 1 · 景别',
+      '镜头 1 · 连戏状态',
+    ]));
+    expect(preview?.project.scriptData?.characters[0].props).toEqual(['青铜古剑', '玉佩']);
+    expect(preview?.project.scriptData?.characters[0].voiceProfile).toMatchObject({ name: '清朗少年音', tone: '坚定沉稳' });
+    expect(preview?.project.shots[0].shotSize).toBe('特写 Close-up');
+    expect(preview?.project.shots[0].continuity?.constraints).toBe('冷蓝月光侧逆光，保持180度轴线左侧');
+    expect(preview?.project.shots[0].continuity?.propsInUse).toEqual(['青铜古剑']);
+  });
 });

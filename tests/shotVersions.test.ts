@@ -50,4 +50,13 @@ describe('shot version lifecycle', () => {
     const finished = reconcileShot(pending, {...pending, sceneId:'changed', interval:{...pending.interval!, status:'completed', videoUrl:'new.mp4'}}, null, 200);
     expect(finished.versions!.find(v => v.url === 'new.mp4')?.inputs?.sceneId).toBe('scene');
   });
+
+  it('clears the review marker only when a replacement video matches submitted text', () => {
+    const before = { ...shot(), mediaNeedsReview: true };
+    const pending = reconcileShot(before, { ...before, interval: { ...before.interval!, status: 'generating' } });
+    const finished = reconcileShot(pending, { ...pending, interval: { ...pending.interval!, status: 'completed', videoUrl: 'new.mp4' } });
+    expect(finished.mediaNeedsReview).toBe(false);
+    const changedWhileRunning = reconcileShot(pending, { ...pending, actionSummary: 'later change', interval: { ...pending.interval!, status: 'completed', videoUrl: 'new.mp4' } });
+    expect(changedWhileRunning.mediaNeedsReview).toBe(true);
+  });
 });

@@ -124,7 +124,7 @@ export const testModel = async (
 
 export const listProviders = async (): Promise<ProviderDTO[]> => {
   const res = await apiFetch(`/model-invocations/providers`);
-  return res.providers;
+  return Array.isArray(res?.providers) ? res.providers : [];
 };
 
 export const createProvider = async (input: {
@@ -150,7 +150,7 @@ export const deleteProvider = async (providerId: string): Promise<void> => {
 
 export const listModels = async (): Promise<ModelDTO[]> => {
   const res = await apiFetch(`/model-invocations/models`);
-  return res.models;
+  return Array.isArray(res?.models) ? res.models : [];
 };
 
 export const createModel = async (input: {
@@ -172,7 +172,7 @@ export const createModel = async (input: {
 
 export const listProviderPresets = async (): Promise<ProviderPresetDTO[]> => {
   const res = await apiFetch(`/model-invocations/provider-presets`);
-  return res.presets;
+  return Array.isArray(res?.presets) ? res.presets : [];
 };
 
 /** 用已保存的凭据向服务商拉取可用模型（服务端解密注入，浏览器不接触 Key）。 */
@@ -183,7 +183,7 @@ export const discoverProviderModels = async (
     method: 'POST',
     body: JSON.stringify({}),
   });
-  return res.models;
+  return Array.isArray(res?.models) ? res.models : [];
 };
 
 // 服务商预设 DTO 定义在共享类型里，避免多处重复（组件与网关客户端同源）

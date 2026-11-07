@@ -184,7 +184,7 @@ export default function AdminPanel({ onBack }: { onBack: () => void }) {
     'placeholder:text-slate-500 outline-none transition-all focus:border-cyan-400/70 focus:ring-2 focus:ring-cyan-400/20';
 
   return (
-    <div className="min-h-screen w-full font-sans text-slate-100 bg-[linear-gradient(135deg,_#07111f_0%,_#120b1f_48%,_#07130f_100%)]">
+    <div className="min-h-screen w-full font-sans text-slate-100 bg-[#0b0b0e]">
       <div className="max-w-6xl mx-auto px-6 py-8">
         <div className="flex items-center justify-between mb-6">
           <div className="flex items-center gap-3">

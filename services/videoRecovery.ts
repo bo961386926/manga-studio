@@ -4,6 +4,7 @@ import { reconcileShot } from './shotVersions';
 export function canStartVideoSubmission(current: Shot | undefined, requested: Shot): boolean {
  if (!current || current.id !== requested.id || current.interval?.id !== requested.interval?.id || current.interval?.status === 'generating') return false;
  if (current.interval?.videoUrl !== requested.interval?.videoUrl || current.interval?.videoPrompt !== requested.interval?.videoPrompt || current.actionSummary !== requested.actionSummary || current.cameraMovement !== requested.cameraMovement) return false;
+ if (current.dialogue !== requested.dialogue || JSON.stringify(current.continuity) !== JSON.stringify(requested.continuity)) return false;
  return (['start','end'] as const).every(type => {
   const a = current.keyframes?.find(frame => frame.type === type);
   const b = requested.keyframes?.find(frame => frame.type === type);

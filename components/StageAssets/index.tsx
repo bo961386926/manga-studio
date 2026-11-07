@@ -24,6 +24,8 @@ import { AspectRatioSelector } from '../AspectRatioSelector';
 import { getDefaultAspectRatio, getImageModels, getActiveImageModel, getModelById } from '../../services/modelRegistry';
 import ModelSelector from '../ModelSelector';
 import { ImageModelDefinition } from '../../types/model';
+import { buildDirectorSkillPromptBlock } from '../../services/directorSkills';
+import { markScopeImpactedShots } from '../../services/workspaceContext';
 
 interface Props {
   project: ProjectState;
@@ -179,28 +181,37 @@ const StageAssets: React.FC<Props> = ({ project, updateProject, onApiKeyError, i
       }
 
       const regionalPrefix = getRegionalPrefix(language, type);
-      const enhancedPrompt = regionalPrefix + prompt;
+      const directorContext = project.directorSkillId
+        ? `\n${buildDirectorSkillPromptBlock(project.directorSkillId)}`
+        : '';
+      const enhancedPrompt = regionalPrefix + prompt + directorContext;
 
       console.log(`[StageAssets] handleGenerateAsset - type: ${type}, id: ${id}, prompt length: ${enhancedPrompt.length}`);
-      const imageUrl = await generateImage(enhancedPrompt, [], aspectRatio);
+      const imageUrl = await generateImage(enhancedPrompt, [], aspectRatio, false, selectedImageModelId);
       console.log(`[StageAssets] handleGenerateAsset - 图片生成成功`);
 
       if (project.scriptData) {
-        const newData = { ...project.scriptData };
-        if (type === 'character') {
-          const c = newData.characters.find(c => compareIds(c.id, id));
-          if (c) {
-            c.referenceImage = imageUrl;
-            c.status = 'completed';
-          }
-        } else {
-          const s = newData.scenes.find(s => compareIds(s.id, id));
-          if (s) {
-            s.referenceImage = imageUrl;
-            s.status = 'completed';
-          }
-        }
-        updateProject({ scriptData: newData });
+        updateProject((prev) => {
+          if (!prev.scriptData) return prev;
+          const newData = {
+            ...prev.scriptData,
+            characters: prev.scriptData.characters.map((c) =>
+              type === 'character' && compareIds(c.id, id)
+                ? { ...c, referenceImage: imageUrl, status: 'completed' as const }
+                : c
+            ),
+            scenes: prev.scriptData.scenes.map((s) =>
+              type === 'scene' && compareIds(s.id, id)
+                ? { ...s, referenceImage: imageUrl, status: 'completed' as const }
+                : s
+            ),
+          };
+          return markScopeImpactedShots(
+            { ...prev, scriptData: newData },
+            { kind: type, id: String(id) },
+            `${type === 'character' ? '角色' : '场景'}参考图已重新生成，建议复核`
+          );
+        });
       }
 
     } catch (e: any) {
@@ -265,12 +276,20 @@ const StageAssets: React.FC<Props> = ({ project, updateProject, onApiKeyError, i
       const base64 = await handleImageUpload(file);
       
       if (project.scriptData) {
-        const newData = { ...project.scriptData };
-        const char = newData.characters.find(c => compareIds(c.id, charId));
-        if (char) {
-          char.referenceImage = base64;
-        }
-        updateProject({ scriptData: newData });
+        updateProject((prev) => {
+          if (!prev.scriptData) return prev;
+          const newData = {
+            ...prev.scriptData,
+            characters: prev.scriptData.characters.map((c) =>
+              compareIds(c.id, charId) ? { ...c, referenceImage: base64 } : c
+            ),
+          };
+          return markScopeImpactedShots(
+            { ...prev, scriptData: newData },
+            { kind: 'character', id: String(charId) },
+            '角色参考图已替换，建议复核'
+          );
+        });
       }
     } catch (e: any) {
       showAlert(e.message, { type: 'error' });
@@ -282,12 +301,20 @@ const StageAssets: React.FC<Props> = ({ project, updateProject, onApiKeyError, i
       const base64 = await handleImageUpload(file);
       
       if (project.scriptData) {
-        const newData = { ...project.scriptData };
-        const scene = newData.scenes.find(s => compareIds(s.id, sceneId));
-        if (scene) {
-          scene.referenceImage = base64;
-        }
-        updateProject({ scriptData: newData });
+        updateProject((prev) => {
+          if (!prev.scriptData) return prev;
+          const newData = {
+            ...prev.scriptData,
+            scenes: prev.scriptData.scenes.map((s) =>
+              compareIds(s.id, sceneId) ? { ...s, referenceImage: base64 } : s
+            ),
+          };
+          return markScopeImpactedShots(
+            { ...prev, scriptData: newData },
+            { kind: 'scene', id: String(sceneId) },
+            '场景参考图已替换，建议复核'
+          );
+        });
       }
     } catch (e: any) {
       showAlert(e.message, { type: 'error' });
@@ -568,9 +595,12 @@ const StageAssets: React.FC<Props> = ({ project, updateProject, onApiKeyError, i
     try {
       const refImages = char.referenceImage ? [char.referenceImage] : [];
       const regionalPrefix = getRegionalPrefix(language, 'character');
-      const enhancedPrompt = `${regionalPrefix}Character "${char.name}" wearing NEW OUTFIT: ${variation.visualPrompt}. This is a costume/outfit change - the character's face and identity must remain identical to the reference, but they should be wearing the described new outfit.`;
+      const directorContext = project.directorSkillId
+        ? `\n${buildDirectorSkillPromptBlock(project.directorSkillId)}`
+        : '';
+      const enhancedPrompt = `${regionalPrefix}Character "${char.name}" wearing NEW OUTFIT: ${variation.visualPrompt}. This is a costume/outfit change - the character's face and identity must remain identical to the reference, but they should be wearing the described new outfit.${directorContext}`;
       
-      const imageUrl = await generateImage(enhancedPrompt, refImages, aspectRatio, true);
+      const imageUrl = await generateImage(enhancedPrompt, refImages, aspectRatio, true, selectedImageModelId);
 
       const newData = { ...project.scriptData! };
       const c = newData.characters.find(c => compareIds(c.id, charId));
@@ -625,7 +655,9 @@ const StageAssets: React.FC<Props> = ({ project, updateProject, onApiKeyError, i
   
   const allCharactersReady = project.scriptData.characters.every(c => c.referenceImage);
   const allScenesReady = project.scriptData.scenes.every(s => s.referenceImage);
-  const selectedChar = project.scriptData.characters.find(c => compareIds(c.id, selectedCharId));
+  const selectedChar = selectedCharId == null
+    ? undefined
+    : project.scriptData.characters.find(c => compareIds(c.id, selectedCharId));
   const filteredLibraryItems = libraryItems.filter((item) => {
     if (libraryFilter !== 'all' && item.type !== libraryFilter) return false;
     if (!libraryQuery.trim()) return true;

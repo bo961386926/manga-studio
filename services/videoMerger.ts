@@ -225,7 +225,7 @@ export async function mergeShotsToSingleMp4(
       listFile: 'concat_list.txt',
       outputName: 'output.mp4',
       overlays,
-      audioMix,
+      audioMix: audioMix ?? undefined,
       duration: totalDuration,
     });
     const exitCode = await ffmpeg.exec(args);
@@ -271,7 +271,7 @@ export async function mergeShotsToSingleMp4(
     const exitCode = await ffmpeg.exec(buildReencodeMergeArgs({
       listFile: 'concat_list.txt',
       outputName: 'output.mp4',
-      audioMix,
+      audioMix: audioMix ?? undefined,
       duration: totalDuration,
     }));
     if (exitCode !== 0) {
@@ -289,7 +289,7 @@ export async function mergeShotsToSingleMp4(
   // 4. 读取并下载
   onProgress?.('正在生成文件...', 90);
   const data = await ffmpeg.readFile('output.mp4') as Uint8Array;
-  const blob = new Blob([data], { type: 'video/mp4' });
+  const blob = new Blob([data as unknown as BlobPart], { type: 'video/mp4' });
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;

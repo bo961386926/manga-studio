@@ -18,7 +18,7 @@ const project = {
     scenes: [{ id: 'scene-1', location: '山谷', time: '', atmosphere: '' }],
     storyParagraphs: [],
   },
-} as ProjectState;
+} as unknown as ProjectState;
 const plan = { id: 'plan', projectId: 'p1', sourceSnapshot: createPlanSnapshot(project), status: 'approved' as const, summary: '计划', steps: [], createdAt: 0 };
 const withPlan = { ...project, agentPlan: plan };
 
@@ -54,6 +54,32 @@ describe('agent revision gateway', () => {
     expect(invokeChat).not.toHaveBeenCalled();
     vi.mocked(getPreferredGatewayModel).mockResolvedValue(null);
     await expect(requestProjectRevision(withPlan, '加一个镜头')).rejects.toThrow('文字模型');
+    expect(invokeChat).not.toHaveBeenCalled();
+  });
+
+  it('edits the explicitly selected shot without requiring a project-wide plan', async () => {
+    const selected = { ...project, shots: [...project.shots, { ...project.shots[0], id: 'shot-2' }] };
+    const result = await requestProjectRevision(selected, '只让当前镜头停下', { kind: 'shot', id: 'shot-1' });
+    expect(result.scope).toEqual({ kind: 'shot', id: 'shot-1' });
+    expect(result.planId).toBeUndefined();
+    const prompt = vi.mocked(invokeChat).mock.calls[0][1].prompt;
+    expect(prompt).toContain('只允许修改');
+    expect(prompt).toContain('shot-1');
+  });
+
+  it('rejects a model response that modifies an unselected object', async () => {
+    const selected = { ...project, shots: [...project.shots, { ...project.shots[0], id: 'shot-2' }] };
+    vi.mocked(invokeChat).mockResolvedValue({ schemaVersion: 1, kind: 'chat', content: JSON.stringify({ shots: [{ id: 'shot-2', actionSummary: '越界修改' }] }) } as any);
+    await expect(requestProjectRevision(selected, '停下', { kind: 'shot', id: 'shot-1' })).rejects.toThrow('选中范围');
+  });
+
+  it('does not send reference URLs or submit text changes while selected media is generating', async () => {
+    const ready = { ...project, scriptData: { ...project.scriptData!, characters: [{ ...project.scriptData!.characters[0], referenceImage: 'https://private.invalid/secret-reference' }] } };
+    await requestProjectRevision(ready, '停下', { kind: 'shot', id: 'shot-1' });
+    expect(vi.mocked(invokeChat).mock.calls[0][1].prompt).not.toContain('secret-reference');
+    vi.mocked(invokeChat).mockClear();
+    const running = { ...project, shots: [{ ...project.shots[0], keyframes: [{ id: 'k', type: 'start' as const, visualPrompt: '旧要求', status: 'generating' as const }] }] };
+    await expect(requestProjectRevision(running, '停下', { kind: 'shot', id: 'shot-1' })).rejects.toThrow('生成');
     expect(invokeChat).not.toHaveBeenCalled();
   });
 });

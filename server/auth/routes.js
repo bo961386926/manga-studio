@@ -353,6 +353,7 @@ authRouter.post(
   resetLimiter,
   wrap(async (req, res) => {
     const normalized = normalizeEmail(req.body?.email);
+    let devResetUrl;
     // Always return the same success response; do not reveal account existence.
     if (normalized) {
       await withTransaction(async (client) => {
@@ -376,9 +377,14 @@ authRouter.post(
           recipientEmail: normalized,
           actionToken,
         });
+        // 本地开发没有 SMTP 时给当前操作者一次性链接；生产环境绝不回传令牌。
+        if (process.env.NODE_ENV !== 'production' && !process.env.SMTP_HOST) {
+          const base = (process.env.PUBLIC_APP_URL || 'http://localhost:3000').replace(/\/$/, '');
+          devResetUrl = `${base}/#/reset-password?token=${encodeURIComponent(actionToken)}`;
+        }
       });
     }
-    return res.status(202).json({ success: true });
+    return res.status(202).json({ success: true, ...(devResetUrl ? { devResetUrl } : {}) });
   })
 );
 

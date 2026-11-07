@@ -4,7 +4,7 @@ export function captureShotInputs(shot: Shot, data?: ProjectState['scriptData'])
   const scene = data?.scenes.find(s => String(s.id) === String(shot.sceneId));
   const characters = (Array.isArray(shot.characters) ? shot.characters : []).map(id => {
     const character = data?.characters.find(c => String(c.id) === String(id));
-    return { id, name: character?.name, variationId: shot.characterVariations?.[id] };
+    return { id, name: character?.name, variationId: shot.characterVariations?.[id] || character?.primaryVariationId };
   });
   const references: ShotInputs['references'] = [];
   if (scene?.referenceImage) references.push({label: scene.location, url: scene.referenceImage});
@@ -14,7 +14,7 @@ export function captureShotInputs(shot: Shot, data?: ProjectState['scriptData'])
     const url = variant?.referenceImage || char?.referenceImage;
     if (url) references.push({ label: variant ? `${char?.name} · ${variant.name}` : char?.name || c.id, url });
   }
-  return { sceneId: shot.sceneId, sceneName: scene?.location, characters, references };
+  return { sceneId: shot.sceneId, sceneName: scene?.location, characters, references, text: { actionSummary: shot.actionSummary, dialogue: shot.dialogue, cameraMovement: shot.cameraMovement, ...(shot.continuity ? { continuity: { ...shot.continuity } } : {}) } };
 }
 
 export function shotStatus(shot: Shot): 'generating' | 'failed' | 'ready' | 'pending' {
@@ -56,6 +56,7 @@ export function reconcileShot(previous: Shot, next: Shot, data?: ProjectState['s
     }
     if (current?.status === 'completed') add(result, kind, true);
   }
+  if (next.interval?.status === 'completed' && next.interval.videoUrl && next.interval.videoUrl !== previous.interval?.videoUrl && previous.generationInputs?.video?.text && JSON.stringify(previous.generationInputs.video.text) === JSON.stringify(captureShotInputs(next, data).text)) result.mediaNeedsReview = false;
   return {...result, versions};
 }
 

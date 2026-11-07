@@ -10,6 +10,7 @@ import { getAllProjectsMetadata, createNewProjectState, deleteProjectFromDB, get
 import { applyLibraryItemToProject } from '../services/assetLibraryService';
 import { createAndOpenProject } from '../services/projectNavigation';
 import { useAlert } from './GlobalAlert';
+import { useStudioTheme } from '../services/theme';
 import { changePassword, fetchMe, logout, SessionUser } from '../services/authClient';
 
 interface Props {
@@ -38,32 +39,7 @@ const Dashboard: React.FC<Props> = ({ onOpenProject, onShowOnboarding, onShowMod
   const [passwordForm, setPasswordForm] = useState({ current: '', next: '', confirm: '' });
   const [isChangingPassword, setIsChangingPassword] = useState(false);
   const [showPasswordValues, setShowPasswordValues] = useState(false);
-  const [themeMode, setThemeMode] = useState<'auto' | 'light' | 'dark'>(() => {
-    try {
-      const t = localStorage.getItem('ai_manga_theme');
-      return t === 'light' || t === 'dark' ? t : 'auto';
-    } catch {
-      return 'auto';
-    }
-  });
-
-  const applyThemeMode = (mode: 'auto' | 'light' | 'dark') => {
-    let isLight: boolean;
-    if (mode === 'light') isLight = true;
-    else if (mode === 'dark') isLight = false;
-    else isLight = !!(window.matchMedia && window.matchMedia('(prefers-color-scheme: light)').matches);
-    document.documentElement.classList.toggle('light', isLight);
-    document.documentElement.setAttribute('data-theme', mode);
-    try {
-      localStorage.setItem('ai_manga_theme', mode);
-    } catch (e) {}
-  };
-
-  const cycleTheme = () => {
-    const next = themeMode === 'auto' ? 'light' : themeMode === 'light' ? 'dark' : 'auto';
-    setThemeMode(next);
-    applyThemeMode(next);
-  };
+  const [themeMode, , cycleTheme] = useStudioTheme();
 
   const handleChangePassword = async (event: React.FormEvent) => {
     event.preventDefault();
@@ -92,7 +68,7 @@ const Dashboard: React.FC<Props> = ({ onOpenProject, onShowOnboarding, onShowMod
     setIsLoading(true);
     try {
       const list = await getAllProjectsMetadata();
-      setProjects(list);
+      setProjects(Array.isArray(list) ? list : []);
     } catch (e) {
       console.error("Failed to load projects", e);
     } finally {
@@ -104,7 +80,7 @@ const Dashboard: React.FC<Props> = ({ onOpenProject, onShowOnboarding, onShowMod
     setIsLibraryLoading(true);
     try {
       const items = await getAllAssetLibraryItems();
-      setLibraryItems(items);
+      setLibraryItems(Array.isArray(items) ? items : []);
     } catch (e) {
       console.error('Failed to load asset library', e);
     } finally {
@@ -242,7 +218,7 @@ const Dashboard: React.FC<Props> = ({ onOpenProject, onShowOnboarding, onShowMod
   }
 
   return (
-    <div className="min-h-screen bg-[radial-gradient(circle_at_top_left,_rgba(34,211,238,0.18),_transparent_30%),radial-gradient(circle_at_bottom_right,_rgba(217,70,239,0.16),_transparent_30%),linear-gradient(135deg,_#07111f_0%,_#120b1f_48%,_#07130f_100%)] text-slate-200 p-6 md:p-10 font-sans selection:bg-cyan-300/25">
+    <div className="min-h-screen bg-[#0b0b0e] text-slate-200 p-6 md:p-10 font-sans selection:bg-cyan-300/25">
       <div className="max-w-7xl mx-auto flex gap-8">
         <aside className="w-64 flex-shrink-0 hidden md:flex flex-col justify-between rounded-[2rem] border border-white/10 bg-slate-950/50 p-5 backdrop-blur-2xl shadow-2xl shadow-cyan-950/20">
           <div>
@@ -320,8 +296,8 @@ const Dashboard: React.FC<Props> = ({ onOpenProject, onShowOnboarding, onShowMod
                 className="w-full flex items-center justify-between px-4 py-3 text-[11px] font-medium tracking-widest uppercase border border-white/10 text-slate-400 hover:text-white hover:border-cyan-300/30 hover:bg-white/5 transition-colors rounded-2xl"
               >
                 <span className="flex items-center gap-2">
-                  {themeMode === 'auto' ? <Monitor className="w-3.5 h-3.5" /> : themeMode === 'light' ? <Sun className="w-3.5 h-3.5" /> : <Moon className="w-3.5 h-3.5" />}
-                  {themeMode === 'auto' ? '跟随系统' : themeMode === 'light' ? '浅色模式' : '深色模式'}
+                  {themeMode === "light" ? <Sun className="w-3.5 h-3.5 text-amber-500" /> : <Moon className="w-3.5 h-3.5 text-cyan-300" />}
+                  {themeMode === "light" ? "清爽白色" : "柔和暗色"}
                 </span>
               </button>
             </nav>
@@ -497,7 +473,7 @@ const Dashboard: React.FC<Props> = ({ onOpenProject, onShowOnboarding, onShowMod
             
             <div 
               onClick={handleCreate}
-              className="group cursor-pointer border border-dashed border-cyan-200/20 hover:border-cyan-200/50 bg-white/[0.04] hover:bg-cyan-300/[0.08] backdrop-blur-xl flex flex-col items-center justify-center min-h-[240px] transition-all rounded-[1.75rem] shadow-xl shadow-slate-950/20"
+              className="group cursor-pointer border border-dashed border-cyan-200/20 hover:border-cyan-200/50 bg-white/[0.04] hover:bg-cyan-300/[0.08] backdrop-blur-xl flex flex-col items-center justify-center min-h-[268px] transition-all rounded-[1.75rem] bg-[#15151e] border-2 border-dashed border-cyan-400/35 hover:border-cyan-400/70 shadow-lg"
             >
               <div className="w-14 h-14 border border-cyan-200/20 bg-cyan-300/10 rounded-2xl flex items-center justify-center mb-6 group-hover:bg-cyan-300/20 transition-colors">
                 <Plus className="w-5 h-5 text-cyan-100 group-hover:text-white" />
@@ -509,7 +485,7 @@ const Dashboard: React.FC<Props> = ({ onOpenProject, onShowOnboarding, onShowMod
               <div 
                 key={proj.id}
                 onClick={() => onOpenProject(proj)}
-                className="group bg-slate-950/55 border border-white/10 hover:border-cyan-200/35 p-0 flex flex-col cursor-pointer transition-all relative overflow-hidden h-[240px] rounded-[1.75rem] backdrop-blur-xl shadow-xl shadow-slate-950/25 hover:-translate-y-1 hover:shadow-cyan-950/30"
+                className="group bg-slate-950/55 border border-white/10 hover:border-cyan-200/35 p-0 flex flex-col cursor-pointer transition-all relative overflow-hidden min-h-[268px] rounded-[1.75rem] bg-[#15151e] backdrop-blur-xl shadow-lg hover:-translate-y-1"
               >
                   {deleteConfirmId === proj.id && (
                     <div 
@@ -564,7 +540,7 @@ const Dashboard: React.FC<Props> = ({ onOpenProject, onShowOnboarding, onShowMod
                     <div className="absolute inset-0 bg-gradient-to-t from-slate-950/70 via-transparent to-transparent" />
                   </div>
 
-                  <div className="flex-1 p-5 relative flex flex-col min-h-0">
+                  <div className="flex-1 p-4 relative flex flex-col min-h-0 overflow-hidden">
                      <button 
                         onClick={(e) => requestDelete(e, proj.id)}
                         className="absolute top-3 right-3 opacity-0 group-hover:opacity-100 p-1.5 bg-slate-950/60 backdrop-blur hover:bg-white/10 text-slate-400 hover:text-red-300 transition-all rounded-lg z-10"
@@ -573,7 +549,7 @@ const Dashboard: React.FC<Props> = ({ onOpenProject, onShowOnboarding, onShowMod
                         <Trash2 className="w-3.5 h-3.5" />
                     </button>
 
-                     <div className="flex-1 min-h-0">
+                     <div className="flex-1 min-h-0 overflow-hidden">
                         <h3 className="text-sm font-bold text-white mb-2 line-clamp-1 tracking-wide">{proj.title}</h3>
                         <div className="flex flex-wrap gap-2 mb-3">
                             <span className="text-[9px] font-mono text-cyan-100/70 border border-cyan-200/15 bg-cyan-300/10 px-2 py-1 uppercase tracking-wider rounded-full">

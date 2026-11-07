@@ -1,3 +1,4 @@
+import { withShotProductionContext } from '../../services/workspaceContext';
 // Author: forsearch | Updated: 2026-04-30
 import React, { useState, useEffect, useRef } from 'react';
 import { LayoutGrid, Sparkles, Loader2, AlertCircle, Edit2, Film, Video as VideoIcon } from 'lucide-react';
@@ -117,6 +118,7 @@ const StageDirector: React.FC<Props> = ({ project, updateProject: persistProject
     }
     
     try {
+      prompt = withShotProductionContext(project, shot, prompt, 'image');
       const referenceImages = getRefImagesForShot(shot, project.scriptData);
       const url = await generateImage(prompt, referenceImages, keyframeAspectRatio);
 
@@ -197,12 +199,12 @@ const StageDirector: React.FC<Props> = ({ project, updateProject: persistProject
     
     const projectLanguage = project.language || project.scriptData?.language || '中文';
     // 若该镜头已有保存的提示词（如经「AI 优化描述」改写），优先使用，否则按动作/镜头运动重新构建
-    const videoPrompt = shot.interval?.videoPrompt || buildVideoPrompt(
+    const videoPrompt = withShotProductionContext(project, shot, shot.interval?.videoPrompt || buildVideoPrompt(
       shot.actionSummary,
       shot.cameraMovement,
       selectedModel,
       projectLanguage
-    );
+    ), 'video');
     
     const intervalId = shot.interval?.id || generateId(`int-${shot.id}`);
     
@@ -283,6 +285,7 @@ const StageDirector: React.FC<Props> = ({ project, updateProject: persistProject
       console.error(e);
       updateShot(shot.id, (s) => {
         if (!canUpdateFailedSubmission(s.interval, intervalId, submissionKey, submissionPrepared)) return s;
+        if (!s.interval) return s;
         return {
           ...s,
           interval: { ...s.interval, status: acceptedJobId || e instanceof VideoSubmissionUncertainError ? 'generating' : 'failed', submissionUncertain: e instanceof VideoSubmissionUncertainError }

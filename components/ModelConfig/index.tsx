@@ -3,22 +3,8 @@
  * 独立的模型管理界面
  */
 
-import React, { useRef, useState, useEffect } from 'react';
-import { X, Settings, MessageSquare, Image, Video, Key, ExternalLink, Gift, Sparkles } from 'lucide-react';
-import { ModelType, ModelDefinition } from '../../types/model';
-import {
-  getRegistryState,
-  getModels,
-  getActiveModelsConfig,
-  setActiveModel,
-  updateModel,
-  registerModel,
-  removeModel,
-  getGlobalApiKey,
-  setGlobalApiKey,
-} from '../../services/modelRegistry';
-import ModelList from './ModelList';
-import GlobalSettings from './GlobalSettings';
+import React, { useRef } from 'react';
+import { X, Settings } from 'lucide-react';
 import GatewayPanel from './GatewayPanel';
 
 interface ModelConfigModalProps {
@@ -26,25 +12,11 @@ interface ModelConfigModalProps {
   onClose: () => void;
 }
 
-type TabType = 'global' | 'chat' | 'image' | 'video' | 'gateway';
-
 const ModelConfigModal: React.FC<ModelConfigModalProps> = ({ isOpen, onClose }) => {
-  const [activeTab, setActiveTab] = useState<TabType>('global');
-  const [refreshKey, setRefreshKey] = useState(0);
   const modalRef = useRef<HTMLDivElement | null>(null);
   const pointerDownOutsideRef = useRef(false);
 
-  const refresh = () => setRefreshKey(k => k + 1);
-
   if (!isOpen) return null;
-
-  const tabs: { id: TabType; label: string; icon: React.ReactNode }[] = [
-    { id: 'global', label: '全局配置', icon: <Key className="w-4 h-4" /> },
-    { id: 'chat', label: '对话模型', icon: <MessageSquare className="w-4 h-4" /> },
-    { id: 'image', label: '图片模型', icon: <Image className="w-4 h-4" /> },
-    { id: 'video', label: '视频模型', icon: <Video className="w-4 h-4" /> },
-    { id: 'gateway', label: '自建网关', icon: <Sparkles className="w-4 h-4" /> },
-  ];
 
   return (
     <div 
@@ -94,42 +66,14 @@ const ModelConfigModal: React.FC<ModelConfigModalProps> = ({ isOpen, onClose }) 
           </button>
         </div>
 
-        {/* Tab 切换 */}
-        <div className="flex border-b border-white/10 flex-shrink-0">
-          {tabs.map((tab) => (
-            <button
-              key={tab.id}
-              onClick={() => setActiveTab(tab.id)}
-              className={`flex-1 py-3 text-xs font-bold uppercase tracking-wider transition-colors flex items-center justify-center gap-2 border-b-2 ${
-                activeTab === tab.id
-                  ? 'text-cyan-100 border-cyan-300 bg-cyan-300/10'
-                  : 'text-zinc-500 border-transparent hover:text-zinc-300 hover:bg-white/[0.03]'
-              }`}
-            >
-              {tab.icon}
-              {tab.label}
-            </button>
-          ))}
-        </div>
-
-        {/* 内容区域 */}
-        <div className="flex-1 overflow-y-auto p-6" key={refreshKey}>
-          {activeTab === 'gateway' ? (
-            <GatewayPanel />
-          ) : activeTab === 'global' ? (
-            <GlobalSettings onRefresh={refresh} />
-          ) : (
-            <ModelList 
-              type={activeTab as ModelType} 
-              onRefresh={refresh}
-            />
-          )}
+        <div className="flex-1 overflow-y-auto p-6">
+          <GatewayPanel />
         </div>
 
         {/* 底部 */}
         <div className="px-6 py-4 border-t border-white/10 bg-white/[0.04] rounded-b-[1.75rem] flex-shrink-0 flex items-center justify-between">
           <p className="text-[10px] text-zinc-600 font-mono">
-            密钥加密保存在服务端 · 浏览器不接触
+            请使用自建网关接入模型；旧配置不代表网关已接通
           </p>
           <button
             onClick={onClose}

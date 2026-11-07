@@ -43,6 +43,15 @@ const deprecatedVideoModelIds = [
  * 将结果写回 registryState
  */
 const parseAndMergeState = (parsed: ModelRegistryState): void => {
+  if (!parsed || typeof parsed !== 'object') {
+    registryState = getDefaultState();
+    return;
+  }
+  if (!Array.isArray(parsed.providers)) parsed.providers = [];
+  if (!Array.isArray(parsed.models)) parsed.models = [];
+  if (!parsed.activeModels || typeof parsed.activeModels !== 'object') {
+    parsed.activeModels = { ...DEFAULT_ACTIVE_MODELS };
+  }
   // 合并内置提供商，并强制覆盖内置提供商的 baseUrl/name
   BUILTIN_PROVIDERS.forEach(bp => {
     const idx = parsed.providers.findIndex(p => p.id === bp.id);

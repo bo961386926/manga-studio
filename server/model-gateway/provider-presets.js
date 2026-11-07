@@ -89,6 +89,25 @@ const RAW_PRESETS = [
     suggestedModels: [],
   },
   {
+    key: 'gemini',
+    name: 'Google Gemini（OpenAI 兼容）',
+    priority: 3.5,
+    baseUrl: 'https://generativelanguage.googleapis.com/v1beta/openai',
+    authType: 'bearer',
+    hint: 'Google AI Studio 官方 OpenAI 兼容接口：Gemini 2.5 Flash/Pro 对话与分镜拆解 + Imagen 3 图像生成',
+    keyUrl: 'https://aistudio.google.com/app/apikey',
+    docsUrl: 'https://ai.google.dev/gemini-api/docs/openai',
+    capabilities: {
+      chat: { protocolPreset: 'openai-chat', endpointPath: '/chat/completions', workflows: ['text'] },
+      image: { protocolPreset: 'openai-image', endpointPath: '/images/generations', workflows: ['text2image'] },
+    },
+    suggestedModels: [
+      { apiModel: 'gemini-2.5-flash', name: 'Gemini 2.5 Flash', capability: 'chat' },
+      { apiModel: 'gemini-2.5-pro', name: 'Gemini 2.5 Pro', capability: 'chat' },
+      { apiModel: 'imagen-3.0-generate-002', name: 'Imagen 3.0', capability: 'image' },
+    ],
+  },
+  {
     key: 'minimax',
     name: 'MiniMax（海螺）',
     priority: 4,
