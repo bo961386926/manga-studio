@@ -13,6 +13,7 @@ export const PRESETS = [
   'ark-video-async',
   'dashscope-video-async',
   'minimax-video-async',
+  'wanyou-video-async',
 ];
 
 export class ProtocolError extends Error {
@@ -315,6 +316,57 @@ const OpenAIVideoAsync = {
   extractError: extractVideoError,
 };
 
+const WanyouVideoAsync = {
+  key: 'wanyou-video-async',
+  createPath: (protocolConfig, model) => protocolConfig?.createEndpoint || model?.endpoint_path || '/videos',
+  buildCreateRequest: ({ apiModel, prompt, aspectRatio, duration, startFrameDataUrl, endFrameDataUrl }) => {
+    const jsonBody = {
+      model: apiModel,
+      prompt,
+      duration,
+      aspect_ratio: aspectRatio || '16:9',
+      resolution: '720p',
+    };
+    const refs = [startFrameDataUrl, endFrameDataUrl].filter(Boolean);
+    if (refs.length > 0) jsonBody.reference_images = refs;
+    return { jsonBody, extraHeaders: {} };
+  },
+  parseCreateResponse: (body) => {
+    const taskId = body?.id || body?.task_id || body?.request_id || body?.data?.id || body?.data?.task_id;
+    if (typeof taskId !== 'string' || !taskId) {
+      throw new ProtocolError('wanyou create response missing id/task_id');
+    }
+    return { taskId };
+  },
+  statusPath: (taskId, protocolConfig, model) =>
+    `${protocolConfig?.statusEndpoint || WanyouVideoAsync.createPath(protocolConfig, model)}/${taskId}`,
+  classifyStatus: (body) => {
+    const status = statusOf(body?.status, body?.data?.status);
+    if (['completed', 'succeeded', 'done'].includes(status)) return 'success';
+    if (['failed', 'error', 'cancelled', 'canceled', 'unverified'].includes(status)) return 'failure';
+    return 'waiting';
+  },
+  extractResult: (body) => {
+    const candidates = [
+      body?.video_url,
+      body?.url,
+      body?.download_url,
+      body?.output?.video_url,
+      body?.output?.url,
+      body?.data?.video_url,
+      body?.data?.url,
+    ];
+    const found = candidates.find((v) => typeof v === 'string' && v);
+    if (!found) throw new ProtocolError('wanyou result missing video url');
+    return { resourceId: found };
+  },
+  extractError: (body) =>
+    body?.error?.message ||
+    (typeof body?.error === 'string' ? body.error : null) ||
+    body?.message ||
+    'wanyou video generation failed',
+};
+
 // 万相 i2i (DashScope image2image): same async task family as video —
 // 202 {output.task_id} → GET /v1/tasks/{task_id} → output.results[0].url.
 const DashscopeImageAsync = {
@@ -361,6 +413,7 @@ export const VIDEO_ASYNC_PRESETS = {
   'ark-video-async': ArkVideoAsync,
   'dashscope-video-async': DashscopeVideoAsync,
   'minimax-video-async': MinimaxVideoAsync,
+  'wanyou-video-async': WanyouVideoAsync,
 };
 
 // ===== TTS（配音）：OpenAI 兼容 /audio/speech，二进制音频响应 =====
