@@ -188,6 +188,37 @@ const RAW_PRESETS = [
     },
     suggestedModels: [],
   },
+  {
+    key: 'wanyou',
+    name: '万有引力（lxmone.xyz）',
+    priority: 10,
+    baseUrl: 'https://lxmone.xyz/v1',
+    authType: 'bearer',
+    hint: '多模型统一聚合中转：一个 Key 调对话 + 文生图 + 异步视频（Seedance 2.5 / Wan 3.0 / MiniMax H3 / Kling 4.0）；图生图多图编辑接口 /v1/images/edits 可在高级模式单独配置',
+    keyUrl: 'https://lxmone.xyz',
+    docsUrl: 'https://lxmone.xyz/docs',
+    capabilities: {
+      chat: { protocolPreset: 'openai-chat', endpointPath: '/chat/completions', workflows: ['text'] },
+      image: { protocolPreset: 'openai-image', endpointPath: '/images/generations', workflows: ['text2image'] },
+      video: {
+        protocolPreset: 'wanyou-video-async',
+        endpointPath: '/videos',
+        workflows: ['text2video', 'image2video'],
+      },
+    },
+    suggestedModels: [
+      { apiModel: 'deepseek-v4.1-flash', name: 'DeepSeek V4.1 Flash', capability: 'chat' },
+      { apiModel: 'gpt-6.2-sol', name: 'GPT-6.2 Sol', capability: 'chat' },
+      { apiModel: 'claude-sonnet-5-5', name: 'Claude Sonnet 5.5', capability: 'chat' },
+      { apiModel: 'seedream-5.5', name: '即梦 Seedream 5.5', capability: 'image' },
+      { apiModel: 'gpt-image-2.6', name: 'GPT-Image-2.6', capability: 'image' },
+      { apiModel: 'nano-banana-3', name: 'Nano Banana 3', capability: 'image' },
+      { apiModel: 'seedance-2.5-flash', name: '即梦 Seedance 2.5 Flash', capability: 'video' },
+      { apiModel: 'wan3.0-video', name: '通义万相 Wan 3.0', capability: 'video' },
+      { apiModel: 'minimax-h3-8s', name: '海螺 MiniMax H3 8s', capability: 'video' },
+      { apiModel: 'kling-4.0-flash', name: '可灵 Kling 4.0 Flash', capability: 'video' },
+    ],
+  },
 ];
 
 const COVERAGE_RANK = { full: 0, partial: 1, 'chat-only': 2 };

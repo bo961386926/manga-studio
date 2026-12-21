@@ -61,7 +61,7 @@ test('流程覆盖度按「文生图 + 图生图 + 图生视频」判定，纯�
     assert.equal(coverage[key], 'chat-only', `${key} 只能做文字阶段`);
   }
   // 有画面能力但不完整（缺图生图或视频）
-  for (const key of ['dashscope', 'minimax', 'siliconflow', 'zhipu', 'qianfan']) {
+  for (const key of ['dashscope', 'minimax', 'siliconflow', 'zhipu', 'qianfan', 'wanyou']) {
     assert.equal(coverage[key], 'partial', `${key} 为部分环节`);
   }
 });
@@ -119,6 +119,24 @@ test('findProviderPreset 命中与未命中', () => {
   assert.equal(findProviderPreset(key).key, key);
   assert.equal(findProviderPreset('nope-not-exist'), null);
   assert.equal(findProviderPreset(undefined), null);
+});
+
+test('万有引力（wanyou）预设声明对话、文生图与异步视频能力', () => {
+  const preset = findProviderPreset('wanyou');
+  assert.ok(preset, 'wanyou preset should be registered');
+  assert.equal(preset.baseUrl, 'https://lxmone.xyz/v1');
+  assert.equal(preset.authType, 'bearer');
+  assert.equal(preset.coverage, 'partial');
+  assert.equal(preset.capabilities.chat.protocolPreset, 'openai-chat');
+  assert.equal(preset.capabilities.chat.endpointPath, '/chat/completions');
+  assert.equal(preset.capabilities.image.protocolPreset, 'openai-image');
+  assert.equal(preset.capabilities.image.endpointPath, '/images/generations');
+  assert.equal(preset.capabilities.video.protocolPreset, 'wanyou-video-async');
+  assert.equal(preset.capabilities.video.endpointPath, '/videos');
+  assert.ok(preset.suggestedModels.length > 0);
+  for (const m of preset.suggestedModels) {
+    assert.ok(m.capability in preset.capabilities, `suggested model ${m.apiModel} capability must be declared`);
+  }
 });
 
 // ---------- 拉取模型 ----------

@@ -181,3 +181,106 @@ test('buildJobPollDeps reports failure state with vendor error message', async (
   assert.equal(upstream.state, 'failure');
   assert.equal(upstream.error, 'content policy');
 });
+
+test('wanyou preset builds /videos request with optional reference_images and parses lifecycle', () => {
+  const preset = VIDEO_ASYNC_PRESETS['wanyou-video-async'];
+  assert.equal(resolveVideoAsyncPreset('wanyou-video-async').key, 'wanyou-video-async');
+  assert.equal(preset.createPath({}, { endpoint_path: '/videos' }), '/videos');
+
+  const textOnly = preset.buildCreateRequest(baseArgs);
+  assert.equal(textOnly.jsonBody.model, 'vendor-video-1');
+  assert.equal(textOnly.jsonBody.prompt, 'a cat walks');
+  assert.equal(textOnly.jsonBody.duration, 8);
+  assert.equal(textOnly.jsonBody.aspect_ratio, '16:9');
+  assert.equal(textOnly.jsonBody.resolution, '720p');
+  assert.equal(textOnly.jsonBody.reference_images, undefined);
+  assert.deepEqual(textOnly.extraHeaders, {});
+
+  const withFrames = preset.buildCreateRequest({
+    ...baseArgs,
+    startFrameDataUrl: 'data:image/png;base64,START',
+    endFrameDataUrl: 'data:image/png;base64,END',
+  });
+  assert.deepEqual(withFrames.jsonBody.reference_images, [
+    'data:image/png;base64,START',
+    'data:image/png;base64,END',
+  ]);
+
+  assert.equal(preset.parseCreateResponse({ id: 'vid_1' }).taskId, 'vid_1');
+  assert.equal(preset.parseCreateResponse({ task_id: 'vid_2' }).taskId, 'vid_2');
+  assert.equal(preset.parseCreateResponse({ request_id: 'vid_3' }).taskId, 'vid_3');
+  assert.equal(preset.parseCreateResponse({ data: { id: 'vid_4' } }).taskId, 'vid_4');
+  assert.equal(preset.parseCreateResponse({ data: { task_id: 'vid_5' } }).taskId, 'vid_5');
+  assert.throws(() => preset.parseCreateResponse({}));
+
+  assert.equal(preset.statusPath('vid_1', {}, { endpoint_path: '/videos' }), '/videos/vid_1');
+  assert.equal(preset.statusPath('vid_1', { statusEndpoint: '/v1/videos' }, {}), '/v1/videos/vid_1');
+
+  assert.equal(preset.classifyStatus({ status: 'queued' }), 'waiting');
+  assert.equal(preset.classifyStatus({ status: 'processing' }), 'waiting');
+  assert.equal(preset.classifyStatus({ status: 'in_progress' }), 'waiting');
+  assert.equal(preset.classifyStatus({ status: 'completed' }), 'success');
+  assert.equal(preset.classifyStatus({ data: { status: 'succeeded' } }), 'success');
+  assert.equal(preset.classifyStatus({ status: 'failed' }), 'failure');
+  assert.equal(preset.classifyStatus({ status: 'cancelled' }), 'failure');
+  assert.equal(preset.classifyStatus({ status: 'unverified' }), 'failure');
+
+  assert.equal(preset.extractResult({ video_url: 'https://cdn/w1.mp4' }).resourceId, 'https://cdn/w1.mp4');
+  assert.equal(preset.extractResult({ url: 'https://cdn/w2.mp4' }).resourceId, 'https://cdn/w2.mp4');
+  assert.equal(preset.extractResult({ output: { video_url: 'https://cdn/w3.mp4' } }).resourceId, 'https://cdn/w3.mp4');
+  assert.equal(preset.extractResult({ data: { video_url: 'https://cdn/w4.mp4' } }).resourceId, 'https://cdn/w4.mp4');
+  assert.throws(() => preset.extractResult({}));
+
+  assert.equal(preset.extractError({ error: { message: 'insufficient balance' } }), 'insufficient balance');
+  assert.equal(preset.extractError({ error: 'rate limited' }), 'rate limited');
+  assert.equal(preset.extractError({ message: 'bad model' }), 'bad model');
+  assert.equal(preset.extractError({}), 'wanyou video generation failed');
+});
+
+test('buildJobPollDeps polls and downloads for wanyou-video-async', async () => {
+  const captured = {};
+  const model = {
+    id: 'm-wy',
+    api_model: 'seedance-2.5-flash',
+    protocol_preset: 'wanyou-video-async',
+    endpoint_path: '/videos',
+    protocol_config: {},
+    timeout_ms: 0,
+    auth_override_type: null,
+    provider: {
+      id: 'p-wy',
+      base_url: 'https://lxmone.xyz/v1',
+      auth_type: 'none',
+      timeout_ms: 0,
+      credential: null,
+    },
+  };
+  const deps = buildJobPollDeps({
+    model,
+    callerDeps: {
+      fetchUpstream: async (opts) => {
+        captured.status = opts;
+        return {
+          status: 200,
+          headers: { 'content-type': 'application/json' },
+          body: Buffer.from(JSON.stringify({ id: 'vid_99', status: 'completed', video_url: 'https://cdn/out.mp4' })),
+        };
+      },
+      downloadUpstream: async (opts) => {
+        captured.download = opts;
+        return { status: 200, headers: { 'content-type': 'video/mp4' }, body: Buffer.from('WANYOU_MP4') };
+      },
+    },
+  });
+
+  const upstream = await deps.fetchJobStatus({ taskId: 'vid_99' });
+  assert.equal(captured.status.url, 'https://lxmone.xyz/v1/videos/vid_99');
+  assert.equal(captured.status.method, 'GET');
+  assert.equal(upstream.state, 'success');
+  assert.equal(upstream.resourceId, 'https://cdn/out.mp4');
+
+  const media = await deps.downloadJobResult({ resourceId: 'https://cdn/out.mp4' });
+  assert.equal(captured.download.url, 'https://cdn/out.mp4');
+  assert.equal(media.contentType, 'video/mp4');
+  assert.equal(media.buffer.toString('utf8'), 'WANYOU_MP4');
+});
